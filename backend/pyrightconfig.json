@@ -1,0 +1,11 @@
+{
+  "venvPath": "..",
+  "venv": "venv",
+  "pythonVersion": "3.14",
+  "extraPaths": [
+    "."
+  ],
+  "reportMissingImports": "none",
+  "reportMissingModuleSource": "none",
+  "reportMissingTypeStubs": "none"
+}
