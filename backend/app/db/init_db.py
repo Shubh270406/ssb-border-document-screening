@@ -332,6 +332,16 @@ def init_db():
                 prev_hash = log.record_hash
             db.commit()
 
+        # 6. If fresh database or reference records missing, auto-populate synthetic benchmark
+        ref_count = db.query(ReferenceDocument).count()
+        log_count = db.query(ScreeningLog).count()
+        if ref_count < 100 or log_count < 50:
+            try:
+                from scripts.redistribute_and_populate_db import populate_and_redistribute
+                populate_and_redistribute()
+            except Exception:
+                pass
+
     finally:
         db.close()
 

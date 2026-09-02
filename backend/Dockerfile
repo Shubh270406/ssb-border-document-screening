@@ -31,4 +31,4 @@ RUN mkdir -p data/uploads data/heatmaps data/sample_documents
 EXPOSE 8000
 
 # Run database migration/initialization and launch server
-CMD ["sh", "-c", "python -m app.db.init_db && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "python -m app.db.init_db && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

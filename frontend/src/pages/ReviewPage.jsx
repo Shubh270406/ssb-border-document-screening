@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useLocation, useNavigate, Link } from 'react-router-dom';
-import { submitDecision, getAuditLogs, getAuditLogById } from '../services/api';
+import { submitDecision, getAuditLogs, getAuditLogById, resolveAssetUrl } from '../services/api';
 
 export default function ReviewPage({ user }) {
   const { logId } = useParams();
@@ -266,13 +266,13 @@ export default function ReviewPage({ user }) {
             <div style={{ textAlign: 'center' }}>
               <div style={{ fontSize: '11px', fontWeight: 500, color: '#64748b', marginBottom: '4px' }}>Document photo</div>
               <div style={{ height: '120px', borderRadius: '4px', backgroundColor: '#f8fafc', overflow: 'hidden', border: '1px solid #e2e8f0' }}>
-                <img src={screening.raw_document_url || '/static/uploads/sample_passport_genuine.jpg'} alt="Document" style={{ height: '100%', width: '100%', objectFit: 'cover' }} />
+                <img src={resolveAssetUrl(screening.raw_document_url || '/static/uploads/sample_passport_genuine.jpg')} alt="Document" style={{ height: '100%', width: '100%', objectFit: 'cover' }} />
               </div>
             </div>
             <div style={{ textAlign: 'center' }}>
               <div style={{ fontSize: '11px', fontWeight: 500, color: '#64748b', marginBottom: '4px' }}>Traveler live photo</div>
               <div style={{ height: '120px', borderRadius: '4px', backgroundColor: '#f8fafc', overflow: 'hidden', border: '1px solid #e2e8f0' }}>
-                <img src={screening.raw_live_photo_url || '/static/uploads/sample_traveler_match.jpg'} alt="Traveler" style={{ height: '100%', width: '100%', objectFit: 'cover' }} />
+                <img src={resolveAssetUrl(screening.raw_live_photo_url || '/static/uploads/sample_traveler_match.jpg')} alt="Traveler" style={{ height: '100%', width: '100%', objectFit: 'cover' }} />
               </div>
             </div>
           </div>
@@ -339,12 +339,12 @@ export default function ReviewPage({ user }) {
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
           <div style={{ backgroundColor: '#f8fafc', borderRadius: '4px', minHeight: '220px', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px', overflow: 'hidden', border: '1px solid #e2e8f0' }}>
-            {activeImageTab === 'original' && <img src={screening.raw_document_url || '/static/uploads/sample_passport_genuine.jpg'} alt="Original" style={{ maxHeight: '200px', objectFit: 'contain', borderRadius: '3px' }} />}
-            {activeImageTab === 'heatmap' && <img src={screening.tampering?.heatmap_url || screening.raw_document_url} alt="Heatmap" style={{ maxHeight: '200px', objectFit: 'contain', borderRadius: '3px' }} />}
+            {activeImageTab === 'original' && <img src={resolveAssetUrl(screening.raw_document_url || '/static/uploads/sample_passport_genuine.jpg')} alt="Original" style={{ maxHeight: '200px', objectFit: 'contain', borderRadius: '3px' }} />}
+            {activeImageTab === 'heatmap' && <img src={resolveAssetUrl(screening.tampering?.heatmap_url || screening.raw_document_url)} alt="Heatmap" style={{ maxHeight: '200px', objectFit: 'contain', borderRadius: '3px' }} />}
             {activeImageTab === 'overlay' && (
               <div style={{ position: 'relative', maxHeight: '200px' }}>
-                <img src={screening.raw_document_url} alt="Base" style={{ maxHeight: '200px', objectFit: 'contain', borderRadius: '3px' }} />
-                <img src={screening.tampering?.heatmap_url || screening.raw_document_url} alt="Overlay" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', borderRadius: '3px', opacity: 0.6, mixBlendMode: 'screen' }} />
+                <img src={resolveAssetUrl(screening.raw_document_url)} alt="Base" style={{ maxHeight: '200px', objectFit: 'contain', borderRadius: '3px' }} />
+                <img src={resolveAssetUrl(screening.tampering?.heatmap_url || screening.raw_document_url)} alt="Overlay" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', borderRadius: '3px', opacity: 0.6, mixBlendMode: 'screen' }} />
               </div>
             )}
           </div>

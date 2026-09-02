@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { X, RotateCw, Maximize2 } from 'lucide-react';
-import { scanDocument, uploadDocument, recordDecision } from '../services/api';
+import { scanDocument, uploadDocument, recordDecision, getBackendOrigin } from '../services/api';
 
 export default function ScreeningPage({ user }) {
   const [docFile, setDocFile] = useState(null);
@@ -178,7 +178,15 @@ export default function ScreeningPage({ user }) {
   };
 
   const fetchSampleImage = async (filename) => {
-    const urls = [`/static/uploads/${filename}`, `/static/sample_documents/${filename}`, `http://localhost:8000/static/uploads/${filename}`, `http://localhost:8000/static/sample_documents/${filename}`];
+    const origin = getBackendOrigin();
+    const urls = [
+      origin ? `${origin}/static/uploads/${filename}` : null,
+      origin ? `${origin}/static/sample_documents/${filename}` : null,
+      `/static/uploads/${filename}`,
+      `/static/sample_documents/${filename}`,
+      `http://localhost:8000/static/uploads/${filename}`,
+      `http://localhost:8000/static/sample_documents/${filename}`
+    ].filter(Boolean);
     for (const url of urls) {
       try {
         const res = await fetch(url);

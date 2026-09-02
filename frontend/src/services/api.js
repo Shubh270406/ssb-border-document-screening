@@ -1,6 +1,44 @@
 import axios from 'axios';
 
-const API_BASE_URL = 'http://localhost:8000/api/v1';
+// Dynamically resolve API URL:
+// 1. Vite environment variable VITE_API_BASE_URL (for cloud deployment, e.g. Render)
+// 2. Localhost fallback (when accessing locally or running dev server)
+// 3. Relative path /api/v1 (when behind reverse proxy like Nginx)
+const getApiBaseUrl = () => {
+  if (import.meta.env.VITE_API_BASE_URL) {
+    const base = import.meta.env.VITE_API_BASE_URL.replace(/\/+$/, '');
+    return base.endsWith('/api/v1') ? base : `${base}/api/v1`;
+  }
+  if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    return 'http://localhost:8000/api/v1';
+  }
+  return '/api/v1';
+};
+
+export const API_BASE_URL = getApiBaseUrl();
+
+// Helper to resolve backend origin for static assets (uploads, sample documents, heatmaps)
+export const getBackendOrigin = () => {
+  if (import.meta.env.VITE_API_BASE_URL) {
+    return import.meta.env.VITE_API_BASE_URL.replace(/\/api\/v1\/?$/, '').replace(/\/+$/, '');
+  }
+  if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    return 'http://localhost:8000';
+  }
+  return '';
+};
+
+export const resolveAssetUrl = (url) => {
+  if (!url) return '';
+  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('blob:') || url.startsWith('data:')) {
+    return url;
+  }
+  const origin = getBackendOrigin();
+  if (origin) {
+    return `${origin}${url.startsWith('/') ? '' : '/'}${url}`;
+  }
+  return url;
+};
 
 export const api = axios.create({
   baseURL: API_BASE_URL,

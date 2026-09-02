@@ -25,6 +25,9 @@ backend/data/uploads/*
 backend/data/heatmaps/*
 !backend/data/heatmaps/.gitkeep
 backend/data/*.db
+!backend/data/sih_screening.db
+backend/data/*.db-shm
+backend/data/*.db-wal
 backend/data/*.sqlite
 backend/data/*.sqlite3
 

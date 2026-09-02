@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,10 +20,18 @@ app = FastAPI(
 )
 
 # CORS configuration
+cors_origins_env = os.getenv("CORS_ORIGINS")
+if cors_origins_env:
+    origins = [orig.strip() for orig in cors_origins_env.split(",") if orig.strip()]
+    allow_creds = True
+else:
+    origins = ["*"]
+    allow_creds = False
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=origins,
+    allow_credentials=allow_creds,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -39,6 +48,7 @@ app.include_router(api_router, prefix="/api/v1")
 
 
 @app.get("/")
+@app.get("/health")
 @app.get("/api/v1/health")
 def health_check():
     return {
