@@ -1,8 +1,10 @@
 import os
+from pathlib import Path
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from app.core.config import DATA_DIR, UPLOAD_DIR, HEATMAP_DIR
 from app.db.init_db import init_db
 from app.api.v1.router import api_router
@@ -47,7 +49,7 @@ app.include_router(api_router, prefix="/api/v1")
 
 
 
-@app.get("/")
+# Health check endpoint (always accessible for container orchestrators/Render)
 @app.get("/health")
 @app.get("/api/v1/health")
 def health_check():
@@ -57,4 +59,32 @@ def health_check():
         "checkpoint": "Raxaul Checkpoint (Indo-Nepal Border)",
         "version": "1.0.0"
     }
+
+# Production Single-Container Web Service (Frontend SPA + Backend API)
+FRONTEND_DIST = Path(os.getenv("FRONTEND_DIST_DIR", "/app/frontend_dist"))
+
+if FRONTEND_DIST.exists() and (FRONTEND_DIST / "index.html").exists():
+    assets_dir = FRONTEND_DIST / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend_assets")
+
+    @app.get("/")
+    async def serve_root(request: Request):
+        accept = request.headers.get("accept", "")
+        if "application/json" in accept and "text/html" not in accept:
+            return health_check()
+        return FileResponse(FRONTEND_DIST / "index.html")
+
+    @app.get("/{full_path:path}")
+    async def serve_spa(full_path: str):
+        if full_path.startswith(("api/", "static/", "health")):
+            return {"detail": "Not Found"}
+        target = FRONTEND_DIST / full_path
+        if full_path and target.is_file():
+            return FileResponse(target)
+        return FileResponse(FRONTEND_DIST / "index.html")
+else:
+    @app.get("/")
+    def root_health():
+        return health_check()
 
