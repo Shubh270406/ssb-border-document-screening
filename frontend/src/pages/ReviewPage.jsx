@@ -2,21 +2,23 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useLocation, Link } from 'react-router-dom';
 import {
   ArrowLeft,
-  ShieldCheck,
-  ShieldAlert,
   AlertTriangle,
   CheckCircle2,
   Lock,
+  Eye,
+  EyeOff,
+  ScanLine,
 } from 'lucide-react';
 import { submitDecision, getAuditLogs, getAuditLogById } from '../services/api';
-import RiskGauge from '../components/RiskGauge';
-import ForensicsViewer from '../components/ForensicsViewer';
+import PageHeader from '../components/PageHeader';
+import DocumentViewer from '../components/DocumentViewer';
 import BiometricComparison from '../components/BiometricComparison';
+import VerificationPipeline from '../components/VerificationPipeline';
+import RiskGauge from '../components/RiskGauge';
 
 export default function ReviewPage({ user }) {
   const { logId } = useParams();
   const location = useLocation();
-  const navigate = useNavigate();
 
   const [screening, setScreening] = useState(location.state?.screeningData || null);
   const [notes, setNotes] = useState('');
@@ -25,11 +27,12 @@ export default function ReviewPage({ user }) {
   const [decisionSubmitted, setDecisionSubmitted] = useState(null);
   const [confirmedHash, setConfirmedHash] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [showProvenance, setShowProvenance] = useState(false);
   const [error, setError] = useState('');
+  const [unmaskDocNumber, setUnmaskDocNumber] = useState(false);
 
   const maskDocNumber = (num, type) => {
     if (!num || num === 'NOT_DETECTED') return '—';
+    if (unmaskDocNumber) return num;
     const clean = String(num).replace(/\s|-/g, '').toUpperCase();
     if (type === 'AADHAAR' || clean.length === 12) return `XXXX XXXX ${clean.slice(-4)}`;
     if (type === 'PASSPORT' || (clean.length === 8 && clean[0].match(/[A-Z]/))) return `${clean[0]}*****${clean.slice(-2)}`;
@@ -40,42 +43,48 @@ export default function ReviewPage({ user }) {
   const populateScreeningFromRecord = (record) => {
     setScreening({
       screening_id: record.id,
-      document_type: record.document_type,
-      extracted_fields: record.extracted_data_json,
-      validation_flags: record.validation_flags_json,
+      document_type: record.document_type || 'PASSPORT',
+      extracted_fields: record.extracted_data_json || {},
+      validation_flags: record.validation_flags_json || [],
       tampering: {
-        ela_score: record.tampering_score * 0.9,
-        boundary_score: record.tampering_score,
-        jpeg_score: record.tampering_score * 0.7,
-        overall_tampering_score: record.tampering_score,
+        ela_score: record.tampering_score != null ? record.tampering_score * 0.9 : 0,
+        boundary_score: record.tampering_score || 0,
+        jpeg_score: record.tampering_score != null ? record.tampering_score * 0.7 : 0,
+        overall_tampering_score: record.tampering_score || 0,
         heatmap_url: record.tamper_heatmap_path,
         exif_flags: [],
       },
       face_verification: {
-        similarity_score: record.face_match_score,
+        similarity_score: record.face_match_score || 0,
         liveness_passed: true,
         engine: 'OpenCV-SpatialGradient-512D (Offline Fallback)',
         liveness_details: 'Active 4-step challenge confirmed',
         duplicate_identity_flag: false,
       },
       risk_assessment: {
-        overall_risk_score: record.overall_risk_score,
-        risk_level: record.risk_level,
+        overall_risk_score: record.overall_risk_score || 0,
+        risk_level: record.risk_level || (record.overall_risk_score >= 65 ? 'HIGH' : record.overall_risk_score >= 30 ? 'MEDIUM' : 'LOW'),
         components: {
-          validation: { score: (record.overall_risk_score * 0.25).toFixed(1), max: 25, label: 'Validation & Reference' },
-          forensics: { score: (record.tampering_score * 0.4).toFixed(1), max: 40, label: 'Document Forensics' },
-          face: { score: ((100 - record.face_match_score) * 0.35).toFixed(1), max: 35, label: 'Face Verification' },
+          validation: { score: ((record.overall_risk_score || 0) * 0.25).toFixed(1), max: 25, label: 'Validation & Reference' },
+          forensics: { score: ((record.tampering_score || 0) * 0.4).toFixed(1), max: 40, label: 'Document Forensics' },
+          face: { score: (((100 - (record.face_match_score || 0))) * 0.35).toFixed(1), max: 35, label: 'Face Verification' },
         },
-        flags: record.validation_flags_json,
+        flags: record.validation_flags_json || [],
       },
       raw_document_url: record.raw_document_image_path,
       raw_live_photo_url: record.raw_live_photo_path,
       prev_log_hash: record.prev_log_hash,
       record_hash: record.record_hash,
+      timestamp: record.timestamp,
+      checkpoint_location: record.checkpoint_location,
     });
+
     if (record.officer_decision && record.officer_decision !== 'PENDING') {
       setDecisionSubmitted(record.officer_decision);
-      setConfirmedHash(record.record_hash);
+      setConfirmedHash(record.record_hash || '');
+    }
+    if (record.officer_notes) {
+      setNotes(record.officer_notes);
     }
   };
 
@@ -90,9 +99,9 @@ export default function ReviewPage({ user }) {
             .then((logs) => {
               const match = logs.find((l) => l.id === logId);
               if (match) populateScreeningFromRecord(match);
-              else setError('Screening record not found.');
+              else setError('Screening record not found in ledger.');
             })
-            .catch(() => setError('Failed to retrieve screening record.'));
+            .catch(() => setError('Failed to retrieve screening record from backend.'));
         });
     }
   }, [logId, screening]);
@@ -105,7 +114,7 @@ export default function ReviewPage({ user }) {
 
   const confirmAndSubmitDecision = async () => {
     if (!screening || !pendingAction) return;
-    if ((pendingAction === 'REJECT' || pendingAction === 'REJECTED' || pendingAction === 'ESCALATE' || pendingAction === 'ESCALATED') && !notes.trim()) {
+    if ((pendingAction === 'REJECT' || pendingAction === 'ESCALATE') && !notes.trim()) {
       setError(`Officer remarks are required before committing ${pendingAction}.`);
       return;
     }
@@ -125,697 +134,578 @@ export default function ReviewPage({ user }) {
 
   if (!screening) {
     return (
-      <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '64px 24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-        Loading screening evaluation report…
+      <div
+        style={{
+          maxWidth: '800px',
+          margin: '80px auto',
+          textAlign: 'center',
+          padding: '40px',
+          backgroundColor: 'var(--surface-white)',
+          border: '1px solid var(--border-hairline)',
+          borderRadius: '6px',
+        }}
+      >
+        <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
+          Loading Operational Screening Record…
+        </div>
+        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+          Retrieving audit block and multi-signal forensic payloads for verification
+        </div>
       </div>
     );
   }
 
+  const ocr = screening.extracted_fields || {};
+  const extractedName = ocr.name?.value || ocr.name || `${ocr.surname?.value || ''} ${ocr.given_names?.value || ''}`.trim() || 'TRAVELER';
+  const docType = screening.document_type || 'PASSPORT';
+  const extractedDocNum = ocr.passport_number?.value || ocr.aadhaar_number?.value || ocr.licence_number?.value || screening.document_number || '—';
   const risk = screening.risk_assessment || {};
-  const riskScore = Math.round(risk.overall_risk_score || 0);
-  const riskLevel = (risk.risk_level || (riskScore >= 65 ? 'HIGH' : riskScore >= 30 ? 'MEDIUM' : 'LOW')).toUpperCase();
-  const isHighRisk = riskLevel === 'HIGH';
-  const isMedRisk = riskLevel === 'MEDIUM';
-
-  const compVal = risk.components?.validation?.score ?? Math.round((risk.validation_subscore || 0) * 0.25);
-  const compTamper = risk.components?.forensics?.score ?? Math.round((risk.tampering_subscore || 0) * 0.4);
-  const compFace = risk.components?.face?.score ?? Math.round((risk.face_mismatch_subscore || 0) * 0.35);
-
-  const flags = risk.flags || screening.validation_flags || [];
-
-  const holderName =
-    screening.extracted_fields?.name?.value ||
-    screening.extracted_fields?.name ||
-    'TRAVELER';
 
   return (
     <div
       style={{
-        maxWidth: '1360px',
-        margin: '0 auto',
-        padding: '20px 24px 48px',
+        padding: '18px 22px 40px',
         fontFamily: 'var(--font-sans)',
+        maxWidth: '1600px',
+        margin: '0 auto',
       }}
     >
-      {/* Top Back Nav & Case Context */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
-        <Link
-          to="/screening"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            fontSize: '12px',
-            fontWeight: 500,
-            color: 'var(--navy-accent)',
-            textDecoration: 'none',
-          }}
-        >
-          <ArrowLeft style={{ width: '13px', height: '13px' }} />
-          <span>Return to Screening Workstation</span>
-        </Link>
-        <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
-          CASE RECORD:{' '}
-          <span className="font-mono-code" style={{ fontWeight: 600, color: 'var(--text-main)' }}>
-            {screening.screening_id}
-          </span>
-        </div>
-      </div>
-
-      {/* 1. TOP DETERMINATION & RISK BANNER (High visual hierarchy) */}
-      <div
-        style={{
-          backgroundColor: isHighRisk ? 'var(--status-red-bg)' : isMedRisk ? 'var(--status-amber-bg)' : 'var(--status-green-bg)',
-          border: `1px solid ${isHighRisk ? 'var(--status-red-border)' : isMedRisk ? 'var(--status-amber-border)' : 'var(--status-green-border)'}`,
-          borderRadius: '6px',
-          padding: '22px 28px',
-          marginBottom: '20px',
-          display: 'grid',
-          gridTemplateColumns: '1.4fr 1px 1fr',
-          gap: '28px',
-          alignItems: 'center',
-        }}
-      >
-        {/* Left: Summary Headline */}
-        <div>
-          <div
+      {/* 1. Header Toolbar */}
+      <PageHeader
+        title="Adjudication Workstation"
+        subtitle={`Case Record: ${screening.checkpoint_location || user?.checkpoint_location || 'Raxaul Checkpoint Unit A'} · Active Officer: ${user?.badge_id || 'SSB-7741'}`}
+        breadcrumbs={[
+          <Link key="queue" to="/reviews" style={{ color: 'var(--text-muted)', textDecoration: 'none' }}>
+            Review Queue
+          </Link>,
+          <span key="id" className="font-mono-code">{screening.screening_id.slice(0, 8)}</span>,
+        ]}
+        badge={
+          <span
+            className="font-mono-code"
             style={{
               fontSize: '11px',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.5px',
-              color: isHighRisk ? 'var(--status-red-text)' : isMedRisk ? 'var(--status-amber-text)' : 'var(--status-green-text)',
-              marginBottom: '3px',
+              fontWeight: 600,
+              padding: '2px 8px',
+              borderRadius: '3px',
+              backgroundColor: 'var(--navy-accent-light)',
+              color: '#0f172a',
+              border: '1px solid var(--border-hairline)',
             }}
           >
-            System Automated Evaluation
-          </div>
-          <div
-            style={{
-              fontSize: '22px',
-              fontWeight: 700,
-              letterSpacing: '-0.02em',
-              color: isHighRisk ? 'var(--status-red-text)' : isMedRisk ? 'var(--status-amber-text)' : 'var(--status-green-text)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            {isHighRisk ? (
-              <>
-                <ShieldAlert style={{ width: '22px', height: '22px' }} />
-                <span>HIGH RISK ENCOUNTER · ADJUDICATION REQUIRED</span>
-              </>
-            ) : isMedRisk ? (
-              <>
-                <AlertTriangle style={{ width: '22px', height: '22px' }} />
-                <span>MEDIUM RISK · CAUTIONARY SIGNALS</span>
-              </>
-            ) : (
-              <>
-                <ShieldCheck style={{ width: '22px', height: '22px' }} />
-                <span>LOW RISK · ALL VERIFICATION SIGNALS NOMINAL</span>
-              </>
-            )}
-          </div>
-          <p
-            style={{
-              fontSize: '12.5px',
-              color: isHighRisk ? '#7f1d1d' : isMedRisk ? '#78350f' : '#14532d',
-              margin: '6px 0 0',
-              lineHeight: 1.4,
-            }}
-          >
-            {isHighRisk
-              ? 'Multi-factor security signals indicate potential optical tampering, facial mismatch, or watchlist hits. Physical secondary inspection mandatory.'
-              : isMedRisk
-              ? 'Moderate signal divergences detected. Cross-verify travel itinerary and visual security features.'
-              : 'Identity verified · Document substrate appears authentic · No significant tampering markers · Biometric match confirmed.'}
-          </p>
-        </div>
-
-        {/* Vertical Divider */}
-        <div style={{ width: '1px', height: '64px', backgroundColor: isHighRisk ? '#fca5a5' : isMedRisk ? '#fde68a' : '#86efac' }} />
-
-        {/* Right: Calibrated Risk Gauge */}
-        <div>
-          <RiskGauge score={riskScore} level={riskLevel} size="large" />
-        </div>
-      </div>
-
-      {/* 2. OFFICER DETERMINATION ACTION STATION */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-white)',
-          border: '1px solid var(--border-hairline)',
-          borderRadius: '6px',
-          padding: '20px 24px',
-          marginBottom: '20px',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: '14px',
-            paddingBottom: '10px',
-            borderBottom: '1px solid var(--border-hairline)',
-          }}
-        >
-          <div>
-            <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-              Officer Adjudication & Border Determination
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-              Action will be immutably recorded with timestamp & officer credential to SHA-256 ledger
-            </div>
-          </div>
-          {decisionSubmitted && (
-            <span
+            RECORD: {screening.screening_id.slice(0, 13)}…
+          </span>
+        }
+        actions={
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Link
+              to="/reviews"
               style={{
-                fontSize: '11px',
-                fontWeight: 700,
-                padding: '3px 9px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '5px 12px',
+                backgroundColor: 'var(--surface-white)',
+                border: '1px solid var(--border-hairline)',
                 borderRadius: '4px',
-                backgroundColor: decisionSubmitted === 'APPROVED' || decisionSubmitted === 'APPROVE' ? 'var(--status-green-bg)' : decisionSubmitted === 'REJECTED' || decisionSubmitted === 'REJECT' ? 'var(--status-red-bg)' : 'var(--status-amber-bg)',
-                color: decisionSubmitted === 'APPROVED' || decisionSubmitted === 'APPROVE' ? 'var(--status-green-text)' : decisionSubmitted === 'REJECTED' || decisionSubmitted === 'REJECT' ? 'var(--status-red-text)' : 'var(--status-amber-text)',
-                border: `1px solid ${decisionSubmitted === 'APPROVED' || decisionSubmitted === 'APPROVE' ? 'var(--status-green-border)' : decisionSubmitted === 'REJECTED' || decisionSubmitted === 'REJECT' ? 'var(--status-red-border)' : 'var(--status-amber-border)'}`,
+                fontSize: '11.5px',
+                fontWeight: 600,
+                color: 'var(--text-body)',
+                textDecoration: 'none',
               }}
             >
-              COMMITTED: {decisionSubmitted}
-            </span>
-          )}
-        </div>
+              <ArrowLeft style={{ width: '12px', height: '12px' }} />
+              <span>Back to Queue</span>
+            </Link>
 
-        {decisionSubmitted ? (
-          <div
-            style={{
-              padding: '14px 18px',
-              backgroundColor: '#fbfcfd',
-              borderRadius: '5px',
-              border: '1px solid var(--border-hairline)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div
-                style={{
-                  width: '28px',
-                  height: '28px',
-                  borderRadius: '50%',
-                  backgroundColor: decisionSubmitted === 'APPROVED' || decisionSubmitted === 'APPROVE' ? '#166534' : decisionSubmitted === 'REJECTED' || decisionSubmitted === 'REJECT' ? '#991b1b' : '#92400e',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#ffffff',
-                }}
-              >
-                <CheckCircle2 style={{ width: '16px', height: '16px' }} />
-              </div>
-              <div>
-                <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-                  Decision Locked: {decisionSubmitted}
-                </div>
-                <div className="font-mono-code" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  {confirmedHash ? `SHA-256: ${confirmedHash.slice(0, 36)}…` : 'Cryptographically verified on ledger'}
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button
-                onClick={() => navigate('/reviews')}
-                style={{
-                  padding: '6px 14px',
-                  fontSize: '12px',
-                  fontWeight: 500,
-                  backgroundColor: 'transparent',
-                  color: 'var(--text-body)',
-                  border: '1px solid var(--border-hairline)',
-                  borderRadius: '4px',
-                  cursor: 'pointer',
-                }}
-              >
-                ← Return to Reviews
-              </button>
-              <Link
-                to="/audit"
-                style={{
-                  padding: '6px 14px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  backgroundColor: 'var(--surface-white)',
-                  color: 'var(--navy-accent)',
-                  border: '1px solid var(--border-hairline)',
-                  borderRadius: '4px',
-                  textDecoration: 'none',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                }}
-              >
-                View In Audit Trail →
-              </Link>
-            </div>
+            <Link
+              to="/screening"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '5px 12px',
+                backgroundColor: '#0f172a',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '4px',
+                fontSize: '12px',
+                fontWeight: 600,
+                textDecoration: 'none',
+              }}
+            >
+              <ScanLine style={{ width: '13px', height: '13px' }} />
+              <span>+ New Screening</span>
+            </Link>
           </div>
-        ) : (
-          /* Decision Action Cards (Approve / Escalate / Reject with distinct hierarchy) */
-          <div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px', marginBottom: '10px' }}>
-              {/* APPROVE */}
-              <button
-                onClick={() => handleActionClick('APPROVED')}
-                style={{
-                  padding: '14px 16px',
-                  borderRadius: '5px',
-                  backgroundColor: 'var(--status-green-bg)',
-                  border: '1.5px solid var(--status-green-border)',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                  transition: 'all 120ms ease',
-                  fontFamily: 'var(--font-sans)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '3px' }}>
-                  <CheckCircle2 style={{ width: '15px', height: '15px', color: 'var(--status-green-text)' }} />
-                  <span style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--status-green-text)' }}>
-                    APPROVE TRANSIT
-                  </span>
-                </div>
-                <div style={{ fontSize: '11.5px', color: '#166534', opacity: 0.85 }}>
-                  Grant entry clearance · All parameters verified
-                </div>
-              </button>
+        }
+      />
 
-              {/* ESCALATE */}
-              <button
-                onClick={() => handleActionClick('ESCALATED')}
-                style={{
-                  padding: '14px 16px',
-                  borderRadius: '5px',
-                  backgroundColor: 'var(--status-amber-bg)',
-                  border: '1.5px solid var(--status-amber-border)',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                  transition: 'all 120ms ease',
-                  fontFamily: 'var(--font-sans)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '3px' }}>
-                  <AlertTriangle style={{ width: '15px', height: '15px', color: 'var(--status-amber-text)' }} />
-                  <span style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--status-amber-text)' }}>
-                    ESCALATE CASE
-                  </span>
-                </div>
-                <div style={{ fontSize: '11.5px', color: '#92400e', opacity: 0.85 }}>
-                  Secondary bay physical inspection & interview
-                </div>
-              </button>
-
-              {/* REJECT */}
-              <button
-                onClick={() => handleActionClick('REJECTED')}
-                style={{
-                  padding: '14px 16px',
-                  borderRadius: '5px',
-                  backgroundColor: 'var(--status-red-bg)',
-                  border: '1.5px solid var(--status-red-border)',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                  transition: 'all 120ms ease',
-                  fontFamily: 'var(--font-sans)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '3px' }}>
-                  <ShieldAlert style={{ width: '15px', height: '15px', color: 'var(--status-red-text)' }} />
-                  <span style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--status-red-text)' }}>
-                    REJECT & DENY
-                  </span>
-                </div>
-                <div style={{ fontSize: '11.5px', color: '#991b1b', opacity: 0.85 }}>
-                  Deny border crossing · Issue statutory notice
-                </div>
-              </button>
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)', textAlign: 'center' }}>
-              Officer notes can be attached in confirmation dialog before immutable cryptographic commit.
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* 3. RISK SCORE COMPOSITION BREAKDOWN */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-white)',
-          border: '1px solid var(--border-hairline)',
-          borderRadius: '6px',
-          padding: '18px 24px',
-          marginBottom: '20px',
-        }}
-      >
-        <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '14px' }}>
-          Multi-Factor Risk Engine Contribution
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '20px', marginBottom: '14px' }}>
-          {[
-            { label: 'Validation & Reference (25% Weight)', score: compVal, max: 25, desc: 'MRZ checksums, format rules, law enforcement blacklist' },
-            { label: 'Document Forensics (40% Weight)', score: compTamper, max: 40, desc: 'Error Level Analysis, boundary edge continuity, JPEG DCT blocks' },
-            { label: 'Facial Biometrics (35% Weight)', score: compFace, max: 35, desc: '512-D embedding distance, spatial cosine similarity, liveness' },
-          ].map((comp) => {
-            const pct = Math.min(100, (parseFloat(comp.score) / comp.max) * 100);
-            const barColor = pct > 60 ? '#991b1b' : pct > 35 ? '#92400e' : '#166534';
-            return (
-              <div key={comp.label}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', fontWeight: 600, color: 'var(--text-body)', marginBottom: '4px' }}>
-                  <span>{comp.label}</span>
-                  <span className="font-mono-code tabular-nums" style={{ color: barColor }}>
-                    {comp.score} / {comp.max}
-                  </span>
-                </div>
-                <div style={{ width: '100%', backgroundColor: 'var(--surface-neutral)', height: '5px', borderRadius: '3px', overflow: 'hidden', marginBottom: '4px' }}>
-                  <div style={{ height: '100%', backgroundColor: barColor, width: `${pct}%`, transition: 'width 200ms ease' }} />
-                </div>
-                <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>{comp.desc}</div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Explainable Flags */}
-        {flags.length > 0 && (
-          <div style={{ paddingTop: '12px', borderTop: '1px solid var(--border-hairline)' }}>
-            <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '8px' }}>
-              Detected Signal Flags ({flags.length})
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {flags.map((flag, idx) => {
-                const isCrit = flag.severity === 'HIGH' || flag.severity === 'CRITICAL';
-                return (
-                  <div
-                    key={idx}
-                    style={{
-                      padding: '8px 12px',
-                      backgroundColor: isCrit ? 'var(--status-red-bg)' : 'var(--status-amber-bg)',
-                      border: `1px solid ${isCrit ? 'var(--status-red-border)' : 'var(--status-amber-border)'}`,
-                      borderRadius: '4px',
-                      fontSize: '11.5px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: isCrit ? '#ef4444' : '#f59e0b' }} />
-                      <span style={{ fontWeight: 600, color: isCrit ? 'var(--status-red-text)' : 'var(--status-amber-text)' }}>
-                        {flag.title || flag.human_explanation || flag.code}
-                      </span>
-                      <span style={{ color: 'var(--text-muted)' }}>— {flag.human_explanation || flag.message}</span>
-                    </div>
-                    <span className="font-mono-code" style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                      {flag.source || 'ENGINE'} · {flag.severity}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* 4. PRIMARY EVIDENCE SUITE (Forensics + Biometrics Side by Side) */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: '20px',
-          marginBottom: '20px',
-          alignItems: 'start',
-        }}
-      >
-        {/* Forensics Viewer */}
-        <ForensicsViewer
-          rawDocumentUrl={screening.raw_document_url}
-          tampering={screening.tampering}
-        />
-
-        {/* Biometrics Comparison */}
-        <BiometricComparison
-          docPhotoUrl={screening.raw_document_url}
-          livePhotoUrl={screening.raw_live_photo_url}
-          similarityScore={screening.face_verification?.similarity_score}
-          livenessPassed={screening.face_verification?.liveness_passed}
-          engine={screening.face_verification?.engine}
-          duplicateFlag={screening.face_verification?.duplicate_identity_flag}
-          extractedName={holderName}
-        />
-      </div>
-
-      {/* 5. EXTRACTED DATA & FORMAT VALIDATION */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-white)',
-          border: '1px solid var(--border-hairline)',
-          borderRadius: '6px',
-          padding: '18px 24px',
-          marginBottom: '20px',
-        }}
-      >
+      {/* Operational Error Banner */}
+      {error && (
         <div
           style={{
+            padding: '10px 14px',
+            backgroundColor: '#fef2f2',
+            border: '1px solid #fecaca',
+            borderRadius: '5px',
+            marginBottom: '16px',
             display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: '12px',
-            paddingBottom: '8px',
-            borderBottom: '1px solid var(--border-hairline)',
+            alignItems: 'flex-start',
+            gap: '10px',
+            color: '#b91c1c',
+            fontSize: '12px',
           }}
         >
-          <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-            Extracted Identity Data & Format Consistency
-          </span>
-          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            Document Classification: {screening.document_type || 'PASSPORT'}
-          </span>
+          <AlertTriangle style={{ width: '16px', height: '16px', flexShrink: 0, marginTop: '1px' }} />
+          <div style={{ flex: 1 }}>
+            <strong>OPERATIONAL ALERT: </strong>
+            <span>{error}</span>
+          </div>
+        </div>
+      )}
+
+      {/* 3-COLUMN WORKSTATION LAYOUT */}
+      <div className="workstation-grid">
+        {/* COLUMN 1 (LEFT): DOCUMENT EVIDENCE VIEWER */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <DocumentViewer
+            rawDocumentUrl={screening.raw_document_url}
+            tampering={screening.tampering}
+            documentType={docType}
+            documentNumber={extractedDocNum}
+          />
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
-          {Object.entries(screening.extracted_fields || {}).map(([key, field]) => {
-            if (key === 'raw_text') return null;
-            let val = typeof field === 'object' ? field?.value : String(field);
-            const conf = typeof field === 'object' ? field?.confidence : null;
-            const isSensitive = key.includes('number') || key.includes('passport') || key.includes('aadhaar') || key.includes('dl');
-            if (isSensitive) val = maskDocNumber(val, screening.document_type);
-
-            return (
-              <div
-                key={key}
-                style={{
-                  padding: '8px 12px',
-                  backgroundColor: '#fbfcfd',
-                  borderRadius: '4px',
-                  border: '1px solid var(--border-hairline)',
-                }}
-              >
-                <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', textTransform: 'capitalize', marginBottom: '2px' }}>
-                  {key.replace(/_/g, ' ')}
-                </div>
-                <div
-                  className={isSensitive ? 'font-mono-code' : ''}
-                  style={{
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    color: isSensitive ? 'var(--navy-accent)' : 'var(--text-main)',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {val || '—'}
-                </div>
-                {conf != null && (
-                  <div className="tabular-nums" style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    OCR: {Math.round(conf * 100)}%
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 6. CRYPTOGRAPHIC AUDIT PROVENANCE (SHA-256 Chaining) */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-white)',
-          border: '1px solid var(--border-hairline)',
-          borderRadius: '6px',
-          overflow: 'hidden',
-        }}
-      >
-        <button
-          onClick={() => setShowProvenance(!showProvenance)}
-          style={{
-            width: '100%',
-            padding: '12px 18px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            background: 'none',
-            border: 'none',
-            cursor: 'pointer',
-            fontFamily: 'var(--font-sans)',
-            borderBottom: showProvenance ? '1px solid var(--border-hairline)' : 'none',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Lock style={{ width: '13px', height: '13px', color: 'var(--navy-accent)' }} />
-            <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-main)' }}>
-              Cryptographic Audit Provenance & Ledger Hash
-            </span>
-          </div>
-          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            {showProvenance ? '▲ Hide Details' : '▼ View SHA-256 Chaining'}
-          </span>
-        </button>
-
-        {showProvenance && (
-          <div style={{ padding: '16px 20px', backgroundColor: '#fbfcfd', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '11.5px' }}>
-            <div>
-              <span style={{ color: 'var(--text-muted)' }}>Screening ID:</span>{' '}
-              <span className="font-mono-code" style={{ fontWeight: 600, color: 'var(--text-main)' }}>
-                {screening.screening_id}
-              </span>
-            </div>
-            <div>
-              <span style={{ color: 'var(--text-muted)' }}>Previous Block Hash (Parent):</span>{' '}
-              <span className="font-mono-code" style={{ fontSize: '11px', color: 'var(--text-body)' }}>
-                {screening.prev_log_hash || '0'.repeat(64)}
-              </span>
-            </div>
-            <div>
-              <span style={{ color: 'var(--text-muted)' }}>Current Record Hash:</span>{' '}
-              <span className="font-mono-code" style={{ fontSize: '11px', color: confirmedHash || screening.record_hash ? '#166534' : 'var(--text-muted)' }}>
-                {confirmedHash || screening.record_hash || 'Pending decision confirmation'}
-              </span>
-            </div>
-            <div style={{ color: 'var(--text-muted)', fontSize: '10.5px', marginTop: '4px' }}>
-              Immutable audit ledger guarantees non-repudiation and detects data tampering across checkpoints.
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* CONFIRMATION & REMARKS MODAL */}
-      {showConfirmModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 50,
-            backgroundColor: 'rgba(16, 24, 40, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px',
-            backdropFilter: 'blur(2px)',
-          }}
-        >
+        {/* COLUMN 2 (CENTER): IDENTITY PROFILE & VERIFICATION PIPELINE */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {/* Identity Profile Card */}
           <div
             style={{
               backgroundColor: 'var(--surface-white)',
-              borderRadius: '6px',
               border: '1px solid var(--border-hairline)',
-              maxWidth: '440px',
-              width: '100%',
-              padding: '24px',
-              boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
-              fontFamily: 'var(--font-sans)',
+              borderRadius: '6px',
+              padding: '14px 16px',
             }}
           >
-            <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-main)', margin: '0 0 6px' }}>
-              Confirm Determination: {pendingAction}
-            </h3>
-            <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 14px', lineHeight: 1.4 }}>
-              This determination will be digitally signed by officer{' '}
-              <strong>{user?.badge_id || 'SSB-7741'}</strong> and locked to the immutable SHA-256 chain.
-            </p>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'baseline',
+                justifyContent: 'space-between',
+                borderBottom: '1px solid var(--border-hairline)',
+                paddingBottom: '8px',
+                marginBottom: '10px',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                  Declared Identity Profile
+                </div>
+                <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', letterSpacing: '-0.02em', marginTop: '1px' }}>
+                  {extractedName}
+                </div>
+              </div>
 
-            <div style={{ marginBottom: '14px' }}>
-              <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: 'var(--text-body)', marginBottom: '4px' }}>
-                Officer Justification & Operational Remarks{' '}
-                {(pendingAction === 'REJECTED' || pendingAction === 'REJECT' || pendingAction === 'ESCALATED' || pendingAction === 'ESCALATE') && (
-                  <span style={{ color: '#991b1b' }}>* (Required)</span>
-                )}
+              <button
+                onClick={() => setUnmaskDocNumber(!unmaskDocNumber)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  padding: '3px 7px',
+                  backgroundColor: 'var(--surface-neutral)',
+                  border: '1px solid var(--border-hairline)',
+                  borderRadius: '4px',
+                  fontSize: '10.5px',
+                  color: 'var(--text-body)',
+                  cursor: 'pointer',
+                }}
+              >
+                {unmaskDocNumber ? <EyeOff style={{ width: '11px', height: '11px' }} /> : <Eye style={{ width: '11px', height: '11px' }} />}
+                <span>{unmaskDocNumber ? 'Mask ID' : 'Unmask'}</span>
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, 1fr)',
+                gap: '8px 12px',
+                fontSize: '11.5px',
+              }}
+            >
+              <div>
+                <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                  {docType} Number
+                </span>
+                <strong className="font-mono-code tabular-nums" style={{ color: '#0f172a' }}>
+                  {maskDocNumber(extractedDocNum, docType)}
+                </strong>
+              </div>
+
+              <div>
+                <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                  Date of Birth
+                </span>
+                <strong className="font-mono-code tabular-nums" style={{ color: '#0f172a' }}>
+                  {ocr.dob?.value || ocr.dob || '—'}
+                </strong>
+              </div>
+
+              <div>
+                <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                  Nationality
+                </span>
+                <strong style={{ color: '#0f172a' }}>
+                  {ocr.nationality?.value || ocr.nationality || 'IND'}
+                </strong>
+              </div>
+
+              <div>
+                <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                  Gender
+                </span>
+                <strong style={{ color: '#0f172a' }}>
+                  {ocr.gender?.value || ocr.gender || ocr.sex?.value || '—'}
+                </strong>
+              </div>
+
+              <div>
+                <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                  Expiry Date
+                </span>
+                <strong className="font-mono-code tabular-nums" style={{ color: '#0f172a' }}>
+                  {ocr.expiry_date?.value || ocr.expiry_date || '—'}
+                </strong>
+              </div>
+
+              <div>
+                <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                  Issuing Authority
+                </span>
+                <strong style={{ color: '#0f172a', fontSize: '11px' }}>
+                  {docType === 'AADHAAR' ? 'Govt of India (UIDAI)' : 'Regional Passport Office'}
+                </strong>
+              </div>
+            </div>
+          </div>
+
+          {/* Biometric Comparison Workspace */}
+          <BiometricComparison
+            docPhotoUrl={screening.raw_document_url}
+            livePhotoUrl={screening.raw_live_photo_url}
+            similarityScore={screening.face_verification?.similarity_score}
+            livenessPassed={screening.face_verification?.liveness_passed}
+            engine={screening.face_verification?.engine}
+            duplicateFlag={screening.face_verification?.duplicate_identity_flag}
+            duplicateMatchedDoc={screening.face_verification?.duplicate_matched_doc}
+            extractedName={extractedName}
+          />
+
+          {/* Verification Pipeline Sequence */}
+          <VerificationPipeline
+            screeningData={screening}
+            timings={screening.module_timings}
+          />
+        </div>
+
+        {/* COLUMN 3 (RIGHT): DECISION PANEL & RISK GAUGES */}
+        <div className="workstation-decision-col" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {/* Calibrated Risk Gauge */}
+          <RiskGauge
+            score={risk.overall_risk_score}
+            level={risk.risk_level}
+            components={risk.components}
+            flags={screening.validation_flags}
+          />
+
+          {/* Officer Action Bar */}
+          <div
+            style={{
+              backgroundColor: 'var(--surface-white)',
+              border: '1px solid var(--border-hairline)',
+              borderRadius: '6px',
+              padding: '14px 16px',
+            }}
+          >
+            <div
+              style={{
+                fontSize: '11px',
+                fontWeight: 700,
+                color: '#0f172a',
+                textTransform: 'uppercase',
+                letterSpacing: '0.4px',
+                marginBottom: '10px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <span>Officer Determination</span>
+              {decisionSubmitted && (
+                <span
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    padding: '1px 6px',
+                    borderRadius: '3px',
+                    backgroundColor: decisionSubmitted === 'APPROVE' || decisionSubmitted === 'APPROVED' ? '#f0fdf4' : '#fef2f2',
+                    color: decisionSubmitted === 'APPROVE' || decisionSubmitted === 'APPROVED' ? '#15803d' : '#b91c1c',
+                    border: `1px solid ${decisionSubmitted === 'APPROVE' || decisionSubmitted === 'APPROVED' ? '#bbf7d0' : '#fecaca'}`,
+                  }}
+                >
+                  {decisionSubmitted}
+                </span>
+              )}
+            </div>
+
+            {/* Officer Notes Textarea */}
+            <div style={{ marginBottom: '12px' }}>
+              <label
+                style={{
+                  display: 'block',
+                  fontSize: '10.5px',
+                  color: 'var(--text-muted)',
+                  marginBottom: '4px',
+                }}
+              >
+                Inspection Remarks / Rationale:
               </label>
               <textarea
                 rows={3}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder={
-                  pendingAction === 'APPROVED' || pendingAction === 'APPROVE'
-                    ? 'Optional notes regarding clearance…'
-                    : 'Detail grounds for denial or secondary escalation…'
-                }
+                placeholder="Enter officer notes or justification for hold/escalation…"
+                disabled={!!decisionSubmitted}
                 style={{
                   width: '100%',
                   padding: '8px 10px',
-                  fontSize: '12px',
+                  fontSize: '11.5px',
                   border: '1px solid var(--border-hairline)',
                   borderRadius: '4px',
                   outline: 'none',
-                  fontFamily: 'var(--font-sans)',
                   resize: 'vertical',
+                  backgroundColor: decisionSubmitted ? 'var(--surface-neutral)' : '#ffffff',
+                  fontFamily: 'var(--font-sans)',
                 }}
               />
             </div>
 
-            {error && (
-              <div style={{ marginBottom: '12px', color: '#991b1b', fontSize: '11.5px', fontWeight: 500 }}>
-                {error}
+            {/* Action Buttons */}
+            {!decisionSubmitted ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <button
+                  onClick={() => handleActionClick('APPROVE')}
+                  disabled={submitting}
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px',
+                    backgroundColor: '#15803d',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '4px',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    letterSpacing: '0.4px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                  }}
+                >
+                  <CheckCircle2 style={{ width: '15px', height: '15px' }} />
+                  <span>CLEAR DOCUMENT</span>
+                </button>
+
+                <button
+                  onClick={() => handleActionClick('REJECT')}
+                  disabled={submitting}
+                  style={{
+                    width: '100%',
+                    padding: '8px 12px',
+                    backgroundColor: '#ffffff',
+                    color: '#b45309',
+                    border: '1px solid #fde68a',
+                    borderRadius: '4px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    letterSpacing: '0.3px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <AlertTriangle style={{ width: '14px', height: '14px' }} />
+                  <span>HOLD FOR REVIEW</span>
+                </button>
+
+                <button
+                  onClick={() => handleActionClick('ESCALATE')}
+                  disabled={submitting}
+                  style={{
+                    width: '100%',
+                    padding: '8px 12px',
+                    backgroundColor: '#b91c1c',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '4px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    letterSpacing: '0.3px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <ShieldAlert style={{ width: '14px', height: '14px' }} />
+                  <span>ESCALATE TO SUPERVISOR</span>
+                </button>
+              </div>
+            ) : (
+              <div
+                style={{
+                  padding: '10px',
+                  backgroundColor: '#f0fdf4',
+                  border: '1px solid #bbf7d0',
+                  borderRadius: '4px',
+                  fontSize: '11.5px',
+                  color: '#15803d',
+                }}
+              >
+                <div style={{ fontWeight: 700, marginBottom: '2px' }}>
+                  Determination Cryptographically Chained
+                </div>
+                <div>Status: {decisionSubmitted}</div>
               </div>
             )}
+
+            {/* Cryptographic SHA-256 Signature Lineage */}
+            <div
+              style={{
+                marginTop: '14px',
+                paddingTop: '10px',
+                borderTop: '1px solid var(--border-hairline)',
+                fontSize: '10px',
+                color: 'var(--text-muted)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '4px' }}>
+                <Lock style={{ width: '11px', height: '11px', color: '#15803d' }} />
+                <span style={{ fontWeight: 700, color: 'var(--text-body)' }}>SHA-256 LEDGER LINKAGE</span>
+              </div>
+
+              <div style={{ marginBottom: '4px' }}>
+                Record Hash:
+                <div
+                  className="font-mono-code"
+                  style={{
+                    fontSize: '9.5px',
+                    color: '#0f172a',
+                    backgroundColor: 'var(--surface-neutral)',
+                    padding: '3px 6px',
+                    borderRadius: '3px',
+                    wordBreak: 'break-all',
+                    marginTop: '2px',
+                  }}
+                >
+                  {confirmedHash || screening.record_hash || 'PENDING COMMIT'}
+                </div>
+              </div>
+
+              {screening.prev_log_hash && (
+                <div>
+                  Previous Block:
+                  <div
+                    className="font-mono-code"
+                    style={{
+                      fontSize: '9.5px',
+                      color: 'var(--text-muted)',
+                      backgroundColor: 'var(--surface-neutral)',
+                      padding: '3px 6px',
+                      borderRadius: '3px',
+                      wordBreak: 'break-all',
+                      marginTop: '2px',
+                    }}
+                  >
+                    {screening.prev_log_hash}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Confirmation Modal */}
+      {showConfirmModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 70,
+            backgroundColor: 'rgba(15,23,42,0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              border: '1px solid var(--border-hairline)',
+              borderRadius: '6px',
+              maxWidth: '440px',
+              width: '100%',
+              padding: '20px',
+              boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
+            }}
+          >
+            <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>
+              Confirm Determination Commitment
+            </div>
+            <p style={{ fontSize: '12px', color: 'var(--text-body)', lineHeight: 1.4, marginBottom: '14px' }}>
+              Are you sure you want to commit <strong>{pendingAction}</strong> for document{' '}
+              <strong className="font-mono-code">{extractedDocNum}</strong>?
+            </p>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
               <button
                 onClick={() => setShowConfirmModal(false)}
-                disabled={submitting}
                 style={{
-                  padding: '7px 16px',
-                  fontSize: '12px',
-                  fontWeight: 500,
-                  backgroundColor: 'var(--surface-white)',
-                  color: 'var(--text-body)',
+                  padding: '6px 12px',
+                  backgroundColor: 'transparent',
                   border: '1px solid var(--border-hairline)',
                   borderRadius: '4px',
+                  fontSize: '12px',
+                  color: 'var(--text-body)',
                   cursor: 'pointer',
                 }}
               >
                 Cancel
               </button>
+
               <button
                 onClick={confirmAndSubmitDecision}
                 disabled={submitting}
                 style={{
-                  padding: '7px 18px',
-                  fontSize: '12px',
-                  fontWeight: 600,
+                  padding: '6px 14px',
+                  backgroundColor: pendingAction === 'APPROVE' ? '#15803d' : '#b91c1c',
                   color: '#ffffff',
                   border: 'none',
                   borderRadius: '4px',
-                  cursor: submitting ? 'not-allowed' : 'pointer',
-                  backgroundColor:
-                    pendingAction === 'APPROVED' || pendingAction === 'APPROVE'
-                      ? '#166534'
-                      : pendingAction === 'REJECTED' || pendingAction === 'REJECT'
-                      ? '#991b1b'
-                      : '#92400e',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
                 }}
               >
-                {submitting ? 'Committing to Ledger…' : 'Confirm & Commit'}
+                {submitting ? 'Committing…' : `Commit ${pendingAction}`}
               </button>
             </div>
           </div>

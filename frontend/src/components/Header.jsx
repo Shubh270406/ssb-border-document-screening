@@ -2,15 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getCheckpoints, getAuditLogs } from '../services/api';
 import TopBar from './TopBar';
-import NavBar from './NavBar';
 import SystemDiagnosticsModal from './SystemDiagnosticsModal';
 
-export default function Header({ user, setUser }) {
+export default function Header({ user, setUser, onFlaggedCountChange }) {
   const navigate = useNavigate();
   const [isDiagOpen, setIsDiagOpen] = useState(false);
   const [checkpoints, setCheckpoints] = useState([]);
   const [selectedCp, setSelectedCp] = useState(null);
-  const [flaggedCount, setFlaggedCount] = useState(0);
 
   useEffect(() => {
     getCheckpoints()
@@ -31,10 +29,10 @@ export default function Header({ user, setUser }) {
         const flagged = logs.filter(
           (l) => (l.risk_level === 'HIGH' || l.risk_level === 'MEDIUM') && (!l.officer_decision || l.officer_decision === 'PENDING')
         ).length;
-        setFlaggedCount(flagged);
+        if (onFlaggedCountChange) onFlaggedCountChange(flagged);
       })
       .catch(() => {});
-  }, [user]);
+  }, [user, onFlaggedCountChange]);
 
   const handleCheckpointChange = (e) => {
     const cpId = e.target.value;
@@ -59,17 +57,14 @@ export default function Header({ user, setUser }) {
 
   return (
     <>
-      <header style={{ position: 'sticky', top: 0, zIndex: 40 }}>
-        <TopBar
-          user={user}
-          checkpoints={checkpoints}
-          selectedCheckpoint={selectedCp}
-          onCheckpointChange={handleCheckpointChange}
-          onOpenDiagnostics={() => setIsDiagOpen(true)}
-          onLogout={handleLogout}
-        />
-        {user && <NavBar flaggedCount={flaggedCount} />}
-      </header>
+      <TopBar
+        user={user}
+        checkpoints={checkpoints}
+        selectedCheckpoint={selectedCp}
+        onCheckpointChange={handleCheckpointChange}
+        onOpenDiagnostics={() => setIsDiagOpen(true)}
+        onLogout={handleLogout}
+      />
 
       <SystemDiagnosticsModal
         isOpen={isDiagOpen}

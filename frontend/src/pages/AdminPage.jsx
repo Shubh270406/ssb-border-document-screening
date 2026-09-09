@@ -6,10 +6,7 @@ import {
   Sliders,
   Plus,
   Search,
-  CheckCircle2,
-  AlertTriangle,
   X,
-  Lock,
 } from 'lucide-react';
 import {
   getOfficers,
@@ -27,7 +24,7 @@ export default function AdminPage({ user }) {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Add Blacklist Modal
+  // Add Blacklist Modal State
   const [showAddBlacklistModal, setShowAddBlacklistModal] = useState(false);
   const [blDocType, setBlDocType] = useState('PASSPORT');
   const [blDocNumber, setBlDocNumber] = useState('');
@@ -61,7 +58,7 @@ export default function AdminPage({ user }) {
   const handleAddBlacklistSubmit = async (e) => {
     e.preventDefault();
     if (!blDocNumber.trim() || !blReason.trim()) {
-      setModalError('Document number and reason are mandatory.');
+      setModalError('Document number and reason are required.');
       return;
     }
     setModalSubmitting(true);
@@ -79,7 +76,7 @@ export default function AdminPage({ user }) {
       setBlReason('');
       loadData();
     } catch (err) {
-      setModalError(err.response?.data?.detail || 'Failed to register blacklisted record.');
+      setModalError(err.response?.data?.detail || 'Failed to register watchlist record.');
     } finally {
       setModalSubmitting(false);
     }
@@ -92,27 +89,81 @@ export default function AdminPage({ user }) {
     { id: 'rules', label: 'Screening Rules & Thresholds', icon: Sliders },
   ];
 
+  // Filtering for active tab
+  const filteredOfficers = officers.filter((o) => {
+    if (!searchQuery) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      (o.full_name || '').toLowerCase().includes(q) ||
+      (o.badge_id || '').toLowerCase().includes(q) ||
+      (o.role || '').toLowerCase().includes(q)
+    );
+  });
+
+  const filteredCheckpoints = checkpoints.filter((c) => {
+    if (!searchQuery) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      (c.name || '').toLowerCase().includes(q) ||
+      (c.checkpoint_code || '').toLowerCase().includes(q) ||
+      (c.location || '').toLowerCase().includes(q)
+    );
+  });
+
+  const filteredBlacklist = blacklist.filter((b) => {
+    if (!searchQuery) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      (b.document_number || '').toLowerCase().includes(q) ||
+      (b.holder_name || '').toLowerCase().includes(q) ||
+      (b.reason || '').toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div
       style={{
-        maxWidth: '1360px',
-        margin: '0 auto',
-        padding: '24px 24px 48px',
+        padding: '18px 24px 48px',
         fontFamily: 'var(--font-sans)',
+        maxWidth: '1600px',
+        margin: '0 auto',
       }}
     >
       <PageHeader
         title="Administration & Master Configurations"
-        subtitle="Operational directory, checkpoint deployment topology, and law enforcement reference watchlists"
+        subtitle="Security personnel directory, checkpoint deployment topology, and law enforcement watchlist registries"
+        actions={
+          activeTab === 'blacklist' ? (
+            <button
+              onClick={() => setShowAddBlacklistModal(true)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '5px 12px',
+                backgroundColor: '#0f172a',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '4px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              <Plus style={{ width: '13px', height: '13px' }} />
+              <span>Add Watchlist Record</span>
+            </button>
+          ) : null
+        }
       />
 
-      {/* Segmented Workspace Navigation Bar */}
+      {/* Segmented Institutional Workspace Tabs */}
       <div
         style={{
           display: 'flex',
           borderBottom: '1px solid var(--border-hairline)',
-          marginBottom: '20px',
-          gap: '4px',
+          marginBottom: '16px',
+          gap: '2px',
         }}
       >
         {tabs.map((tab) => {
@@ -129,30 +180,30 @@ export default function AdminPage({ user }) {
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
-                padding: '9px 16px',
-                fontSize: '12.5px',
-                fontWeight: isActive ? 600 : 500,
-                color: isActive ? 'var(--navy-accent)' : 'var(--text-muted)',
+                padding: '8px 14px',
+                fontSize: '12px',
+                fontWeight: isActive ? 700 : 500,
+                color: isActive ? '#0f172a' : 'var(--text-muted)',
                 backgroundColor: isActive ? 'var(--surface-white)' : 'transparent',
                 border: '1px solid',
                 borderColor: isActive ? 'var(--border-hairline) var(--border-hairline) var(--surface-white) var(--border-hairline)' : 'transparent',
-                borderRadius: '5px 5px 0 0',
+                borderRadius: '4px 4px 0 0',
                 cursor: 'pointer',
                 marginBottom: '-1px',
-                transition: 'all 120ms ease',
+                transition: 'all 100ms ease',
               }}
             >
               <Icon style={{ width: '13px', height: '13px' }} />
               <span>{tab.label}</span>
               {tab.count != null && (
                 <span
+                  className="tabular-nums font-mono-code"
                   style={{
-                    fontSize: '10.5px',
-                    fontWeight: 600,
+                    fontSize: '10px',
                     padding: '1px 5px',
                     borderRadius: '10px',
                     backgroundColor: isActive ? 'var(--navy-accent-light)' : 'var(--surface-neutral)',
-                    color: isActive ? 'var(--navy-accent)' : 'var(--text-muted)',
+                    color: isActive ? '#0f172a' : 'var(--text-muted)',
                   }}
                 >
                   {tab.count}
@@ -163,338 +214,447 @@ export default function AdminPage({ user }) {
         })}
       </div>
 
-      {/* Main Container */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-white)',
-          border: '1px solid var(--border-hairline)',
-          borderRadius: '6px',
-          overflow: 'hidden',
-        }}
-      >
-        {/* ========================================================= */}
-        {/* TAB 1: OFFICERS DIRECTORY                                 */}
-        {/* ========================================================= */}
-        {activeTab === 'officers' && (
-          <div>
-            <div
+      {/* Search Input for Tables */}
+      {activeTab !== 'rules' && (
+        <div style={{ marginBottom: '14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              backgroundColor: '#ffffff',
+              border: '1px solid var(--border-hairline)',
+              borderRadius: '4px',
+              padding: '4px 10px',
+              width: '320px',
+            }}
+          >
+            <Search style={{ width: '13px', height: '13px', color: 'var(--text-muted)' }} />
+            <input
+              type="text"
+              placeholder={`Filter ${activeTab} records…`}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
               style={{
-                padding: '12px 20px',
-                borderBottom: '1px solid var(--border-hairline)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
+                background: 'none',
+                border: 'none',
+                outline: 'none',
+                fontSize: '11.5px',
+                width: '100%',
+                color: 'var(--text-main)',
               }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '280px', padding: '4px 10px', backgroundColor: '#fbfcfd', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}>
-                <Search style={{ width: '13px', height: '13px', color: 'var(--text-muted)' }} />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search officers by name, badge ID…"
-                  style={{ border: 'none', background: 'none', outline: 'none', fontSize: '12px', width: '100%', fontFamily: 'var(--font-sans)' }}
-                />
-              </div>
-
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                Authorized SSB Personnel · Encrypted Key Credentials
-              </div>
-            </div>
-
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse', fontSize: '12px' }}>
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--surface-neutral)', borderBottom: '1px solid var(--border-hairline)' }}>
-                    <th style={{ padding: '9px 16px', fontWeight: 600, color: 'var(--text-muted)', fontSize: '11px' }}>BADGE ID</th>
-                    <th style={{ padding: '9px 16px', fontWeight: 600, color: 'var(--text-muted)', fontSize: '11px' }}>FULL NAME</th>
-                    <th style={{ padding: '9px 16px', fontWeight: 600, color: 'var(--text-muted)', fontSize: '11px' }}>ROLE / RANK</th>
-                    <th style={{ padding: '9px 16px', fontWeight: 600, color: 'var(--text-muted)', fontSize: '11px' }}>ASSIGNED CHECKPOINT</th>
-                    <th style={{ padding: '9px 16px', fontWeight: 600, color: 'var(--text-muted)', fontSize: '11px' }}>STATUS</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {officers
-                    .filter((o) => {
-                      if (!searchQuery) return true;
-                      const q = searchQuery.toLowerCase();
-                      return (
-                        (o.badge_id && o.badge_id.toLowerCase().includes(q)) ||
-                        (o.full_name && o.full_name.toLowerCase().includes(q)) ||
-                        (o.role && o.role.toLowerCase().includes(q))
-                      );
-                    })
-                    .map((off) => (
-                      <tr key={off.id || off.badge_id} style={{ borderBottom: '1px solid var(--border-hairline)' }}>
-                        <td style={{ padding: '10px 16px' }}>
-                          <span className="font-mono-code" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--navy-accent)' }}>
-                            {off.badge_id}
-                          </span>
-                        </td>
-                        <td style={{ padding: '10px 16px', fontWeight: 600, color: 'var(--text-main)' }}>
-                          {off.full_name}
-                        </td>
-                        <td style={{ padding: '10px 16px' }}>
-                          <span style={{ fontSize: '10.5px', fontWeight: 600, padding: '2px 7px', borderRadius: '3px', backgroundColor: off.role === 'SUPERVISOR' || off.role === 'ADMIN' ? 'var(--navy-accent-light)' : 'var(--surface-neutral)', color: off.role === 'SUPERVISOR' || off.role === 'ADMIN' ? 'var(--navy-accent)' : 'var(--text-body)' }}>
-                            {off.role || 'OFFICER'}
-                          </span>
-                        </td>
-                        <td style={{ padding: '10px 16px', color: 'var(--text-body)' }}>
-                          {off.checkpoint_location || 'Raxaul Checkpoint Unit A'}
-                        </td>
-                        <td style={{ padding: '10px 16px' }}>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: '#166534', fontWeight: 600 }}>
-                            <span style={{ width: '5px', height: '5px', borderRadius: '50%', backgroundColor: '#22c55e' }} />
-                            <span>ACTIVE</span>
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
+            />
           </div>
-        )}
 
-        {/* ========================================================= */}
-        {/* TAB 2: CHECKPOINTS                                        */}
-        {/* ========================================================= */}
-        {activeTab === 'checkpoints' && (
-          <div>
-            <div style={{ padding: '12px 20px', borderBottom: '1px solid var(--border-hairline)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-                Registered Border Checkpoints & Screening Posts
-              </span>
-              <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                Indo-Nepal & Indo-Bhutan Frontier Land Ports
-              </span>
-            </div>
+          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+            Showing{' '}
+            <strong>
+              {activeTab === 'officers'
+                ? filteredOfficers.length
+                : activeTab === 'checkpoints'
+                ? filteredCheckpoints.length
+                : filteredBlacklist.length}
+            </strong>{' '}
+            records
+          </span>
+        </div>
+      )}
 
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse', fontSize: '12px' }}>
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--surface-neutral)', borderBottom: '1px solid var(--border-hairline)' }}>
-                    <th style={{ padding: '9px 16px', fontWeight: 600, color: 'var(--text-muted)', fontSize: '11px' }}>UNIT CODE</th>
-                    <th style={{ padding: '9px 16px', fontWeight: 600, color: 'var(--text-muted)', fontSize: '11px' }}>CHECKPOINT NAME</th>
-                    <th style={{ padding: '9px 16px', fontWeight: 600, color: 'var(--text-muted)', fontSize: '11px' }}>LOCATION / SECTOR</th>
-                    <th style={{ padding: '9px 16px', fontWeight: 600, color: 'var(--text-muted)', fontSize: '11px' }}>OPERATIONAL STATUS</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {checkpoints.map((cp) => (
-                    <tr key={cp.id} style={{ borderBottom: '1px solid var(--border-hairline)' }}>
-                      <td style={{ padding: '10px 16px' }}>
-                        <span className="font-mono-code" style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--navy-accent)' }}>
-                          {cp.checkpoint_code || `CP-0${cp.id}`}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px 16px', fontWeight: 600, color: 'var(--text-main)' }}>
-                        {cp.name}
-                      </td>
-                      <td style={{ padding: '10px 16px', color: 'var(--text-muted)' }}>
-                        {cp.location || 'Border Crossing Facility'}
-                      </td>
-                      <td style={{ padding: '10px 16px' }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: '#166534', fontWeight: 600 }}>
-                          <span style={{ width: '5px', height: '5px', borderRadius: '50%', backgroundColor: '#22c55e' }} />
-                          <span>OPERATIONAL</span>
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* ========================================================= */}
-        {/* TAB 3: WATCHLIST / BLACKLIST REGISTRY                     */}
-        {/* ========================================================= */}
-        {activeTab === 'blacklist' && (
-          <div>
-            <div
-              style={{
-                padding: '12px 20px',
-                borderBottom: '1px solid var(--border-hairline)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '12px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '280px', padding: '4px 10px', backgroundColor: '#fbfcfd', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}>
-                <Search style={{ width: '13px', height: '13px', color: 'var(--text-muted)' }} />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search by doc number or name…"
-                  style={{ border: 'none', background: 'none', outline: 'none', fontSize: '12px', width: '100%', fontFamily: 'var(--font-sans)' }}
-                />
-              </div>
-
-              <button
-                onClick={() => setShowAddBlacklistModal(true)}
+      {/* =========================================================================
+          TAB 1: OFFICERS DIRECTORY
+         ========================================================================= */}
+      {activeTab === 'officers' && (
+        <div
+          style={{
+            backgroundColor: 'var(--surface-white)',
+            border: '1px solid var(--border-hairline)',
+            borderRadius: '6px',
+            overflow: 'hidden',
+          }}
+        >
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', textAlign: 'left' }}>
+            <thead>
+              <tr
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '6px 14px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  backgroundColor: 'var(--navy-accent)',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '4px',
-                  cursor: 'pointer',
+                  backgroundColor: 'var(--surface-neutral)',
+                  borderBottom: '1px solid var(--border-hairline)',
+                  color: 'var(--text-muted)',
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.4px',
                 }}
               >
-                <Plus style={{ width: '13px', height: '13px' }} />
-                <span>Register Flagged Document</span>
-              </button>
-            </div>
-
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse', fontSize: '12px' }}>
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--surface-neutral)', borderBottom: '1px solid var(--border-hairline)' }}>
-                    <th style={{ padding: '9px 16px', fontWeight: 600, color: 'var(--text-muted)', fontSize: '11px' }}>DOC TYPE</th>
-                    <th style={{ padding: '9px 16px', fontWeight: 600, color: 'var(--text-muted)', fontSize: '11px' }}>DOCUMENT NUMBER</th>
-                    <th style={{ padding: '9px 16px', fontWeight: 600, color: 'var(--text-muted)', fontSize: '11px' }}>HOLDER NAME</th>
-                    <th style={{ padding: '9px 16px', fontWeight: 600, color: 'var(--text-muted)', fontSize: '11px' }}>STATUTORY REASON / NOTICE</th>
-                    <th style={{ padding: '9px 16px', fontWeight: 600, color: 'var(--text-muted)', fontSize: '11px' }}>DATE FLAGGED</th>
+                <th style={{ padding: '8px 12px' }}>Badge ID</th>
+                <th style={{ padding: '8px 12px' }}>Officer Full Name</th>
+                <th style={{ padding: '8px 12px' }}>Role / Rank</th>
+                <th style={{ padding: '8px 12px' }}>Assigned Station</th>
+                <th style={{ padding: '8px 12px' }}>Clearance Tier</th>
+                <th style={{ padding: '8px 12px' }}>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredOfficers.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    No officers match the search query.
+                  </td>
+                </tr>
+              ) : (
+                filteredOfficers.map((off, idx) => (
+                  <tr
+                    key={off.id || off.badge_id || idx}
+                    style={{
+                      borderBottom: '1px solid var(--border-hairline)',
+                      backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fcfdfe',
+                    }}
+                  >
+                    <td style={{ padding: '8px 12px' }}>
+                      <span className="font-mono-code" style={{ fontWeight: 600, color: '#0f172a' }}>
+                        {off.badge_id}
+                      </span>
+                    </td>
+                    <td style={{ padding: '8px 12px', fontWeight: 600, color: '#0f172a' }}>
+                      {off.full_name}
+                    </td>
+                    <td style={{ padding: '8px 12px' }}>
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          padding: '1px 6px',
+                          borderRadius: '3px',
+                          backgroundColor: off.role === 'SUPERVISOR' || off.role === 'ADMIN' ? 'var(--navy-accent-light)' : 'var(--surface-neutral)',
+                          color: '#0f172a',
+                          border: '1px solid var(--border-hairline)',
+                        }}
+                      >
+                        {off.role || 'OFFICER'}
+                      </span>
+                    </td>
+                    <td style={{ padding: '8px 12px', color: 'var(--text-body)' }}>
+                      {off.checkpoint_location || 'Raxaul Checkpoint Unit A'}
+                    </td>
+                    <td style={{ padding: '8px 12px' }}>
+                      <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                        Tier-1 Border Screening
+                      </span>
+                    </td>
+                    <td style={{ padding: '8px 12px' }}>
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          padding: '1px 6px',
+                          borderRadius: '3px',
+                          backgroundColor: '#f0fdf4',
+                          color: '#15803d',
+                          border: '1px solid #bbf7d0',
+                        }}
+                      >
+                        ACTIVE
+                      </span>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {blacklist
-                    .filter((b) => {
-                      if (!searchQuery) return true;
-                      const q = searchQuery.toLowerCase();
-                      return (
-                        (b.document_number && b.document_number.toLowerCase().includes(q)) ||
-                        (b.holder_name && b.holder_name.toLowerCase().includes(q)) ||
-                        (b.reason && b.reason.toLowerCase().includes(q))
-                      );
-                    })
-                    .map((item) => (
-                      <tr key={item.id} style={{ borderBottom: '1px solid var(--border-hairline)' }}>
-                        <td style={{ padding: '10px 16px', fontWeight: 600, color: 'var(--text-main)' }}>
-                          {item.document_type}
-                        </td>
-                        <td style={{ padding: '10px 16px' }}>
-                          <span className="font-mono-code" style={{ fontSize: '11.5px', fontWeight: 600, color: '#991b1b' }}>
-                            {item.document_number}
-                          </span>
-                        </td>
-                        <td style={{ padding: '10px 16px', color: 'var(--text-body)' }}>
-                          {item.holder_name || '—'}
-                        </td>
-                        <td style={{ padding: '10px 16px', color: '#7f1d1d', fontWeight: 500 }}>
-                          {item.reason}
-                        </td>
-                        <td style={{ padding: '10px 16px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                          <span className="font-mono-code">
-                            {new Date(item.flagged_at).toLocaleDateString()}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* =========================================================================
+          TAB 2: BORDER CHECKPOINTS
+         ========================================================================= */}
+      {activeTab === 'checkpoints' && (
+        <div
+          style={{
+            backgroundColor: 'var(--surface-white)',
+            border: '1px solid var(--border-hairline)',
+            borderRadius: '6px',
+            overflow: 'hidden',
+          }}
+        >
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', textAlign: 'left' }}>
+            <thead>
+              <tr
+                style={{
+                  backgroundColor: 'var(--surface-neutral)',
+                  borderBottom: '1px solid var(--border-hairline)',
+                  color: 'var(--text-muted)',
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.4px',
+                }}
+              >
+                <th style={{ padding: '8px 12px' }}>Station Code</th>
+                <th style={{ padding: '8px 12px' }}>Checkpoint Name</th>
+                <th style={{ padding: '8px 12px' }}>Sector / Border Region</th>
+                <th style={{ padding: '8px 12px' }}>Hardware State</th>
+                <th style={{ padding: '8px 12px' }}>Node Integrity</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredCheckpoints.length === 0 ? (
+                <tr>
+                  <td colSpan={5} style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    No checkpoints match search query.
+                  </td>
+                </tr>
+              ) : (
+                filteredCheckpoints.map((cp, idx) => (
+                  <tr
+                    key={cp.id || idx}
+                    style={{
+                      borderBottom: '1px solid var(--border-hairline)',
+                      backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fcfdfe',
+                    }}
+                  >
+                    <td style={{ padding: '8px 12px' }}>
+                      <span className="font-mono-code" style={{ fontWeight: 600, color: '#0f172a' }}>
+                        {cp.checkpoint_code || 'CP-NODE'}
+                      </span>
+                    </td>
+                    <td style={{ padding: '8px 12px', fontWeight: 600, color: '#0f172a' }}>
+                      {cp.name}
+                    </td>
+                    <td style={{ padding: '8px 12px', color: 'var(--text-body)' }}>
+                      {cp.location || 'Indo-Nepal Border Corridor'}
+                    </td>
+                    <td style={{ padding: '8px 12px' }}>
+                      <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                        Flatbed Scanner + Biometric Camera
+                      </span>
+                    </td>
+                    <td style={{ padding: '8px 12px' }}>
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          padding: '1px 6px',
+                          borderRadius: '3px',
+                          backgroundColor: '#f0fdf4',
+                          color: '#15803d',
+                          border: '1px solid #bbf7d0',
+                        }}
+                      >
+                        ONLINE · VERIFIED
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* =========================================================================
+          TAB 3: WATCHLIST / BLACKLIST REGISTRY
+         ========================================================================= */}
+      {activeTab === 'blacklist' && (
+        <div
+          style={{
+            backgroundColor: 'var(--surface-white)',
+            border: '1px solid var(--border-hairline)',
+            borderRadius: '6px',
+            overflow: 'hidden',
+          }}
+        >
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', textAlign: 'left' }}>
+            <thead>
+              <tr
+                style={{
+                  backgroundColor: 'var(--surface-neutral)',
+                  borderBottom: '1px solid var(--border-hairline)',
+                  color: 'var(--text-muted)',
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.4px',
+                }}
+              >
+                <th style={{ padding: '8px 12px' }}>Document Type</th>
+                <th style={{ padding: '8px 12px' }}>Document Number</th>
+                <th style={{ padding: '8px 12px' }}>Flagged Bearer</th>
+                <th style={{ padding: '8px 12px' }}>Enforcement Reason / Notice</th>
+                <th style={{ padding: '8px 12px' }}>Date Registered</th>
+                <th style={{ padding: '8px 12px' }}>Alert Level</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredBlacklist.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    No watchlist records registered.
+                  </td>
+                </tr>
+              ) : (
+                filteredBlacklist.map((bl, idx) => (
+                  <tr
+                    key={bl.id || idx}
+                    style={{
+                      borderBottom: '1px solid var(--border-hairline)',
+                      backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fcfdfe',
+                    }}
+                  >
+                    <td style={{ padding: '8px 12px' }}>
+                      <span
+                        style={{
+                          fontSize: '9.5px',
+                          fontWeight: 700,
+                          padding: '1px 5px',
+                          borderRadius: '3px',
+                          backgroundColor: 'var(--surface-neutral)',
+                          color: '#0f172a',
+                          border: '1px solid var(--border-hairline)',
+                        }}
+                      >
+                        {bl.document_type}
+                      </span>
+                    </td>
+                    <td style={{ padding: '8px 12px' }}>
+                      <span className="font-mono-code" style={{ fontWeight: 600, color: '#b91c1c' }}>
+                        {bl.document_number}
+                      </span>
+                    </td>
+                    <td style={{ padding: '8px 12px', fontWeight: 600, color: '#0f172a' }}>
+                      {bl.holder_name || 'UNSPECIFIED'}
+                    </td>
+                    <td style={{ padding: '8px 12px', color: '#b91c1c' }}>
+                      {bl.reason}
+                    </td>
+                    <td style={{ padding: '8px 12px', color: 'var(--text-muted)' }}>
+                      {bl.created_at ? new Date(bl.created_at).toLocaleDateString() : 'Active Record'}
+                    </td>
+                    <td style={{ padding: '8px 12px' }}>
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          padding: '1px 6px',
+                          borderRadius: '3px',
+                          backgroundColor: '#fef2f2',
+                          color: '#b91c1c',
+                          border: '1px solid #fecaca',
+                        }}
+                      >
+                        HIGH ALERT
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* =========================================================================
+          TAB 4: SCREENING RULES & THRESHOLDS
+         ========================================================================= */}
+      {activeTab === 'rules' && (
+        <div
+          style={{
+            backgroundColor: 'var(--surface-white)',
+            border: '1px solid var(--border-hairline)',
+            borderRadius: '6px',
+            padding: '20px',
+          }}
+        >
+          <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
+            Operational Verification Engine Parameters
+          </div>
+          <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '16px' }}>
+            Multi-signal scoring calibrations and fallback engine configurations
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px' }}>
+            <div style={{ padding: '12px', backgroundColor: 'var(--surface-neutral)', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}>
+              <div style={{ fontSize: '12px', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
+                Forensic Tampering Sensitivity
+              </div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                Threshold for flagging optical re-compression (ELA) and Sobel edge discontinuity.
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Anomaly Cutoff Threshold:</span>
+                <strong className="font-mono-code">50 / 100</strong>
+              </div>
+            </div>
+
+            <div style={{ padding: '12px', backgroundColor: 'var(--surface-neutral)', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}>
+              <div style={{ fontSize: '12px', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
+                Biometric Similarity Match Boundary
+              </div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                Cosine distance boundary on 512-D spatial facial gradient embeddings.
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Minimum Verified Match:</span>
+                <strong className="font-mono-code">70.0% Similarity</strong>
+              </div>
+            </div>
+
+            <div style={{ padding: '12px', backgroundColor: 'var(--surface-neutral)', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}>
+              <div style={{ fontSize: '12px', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
+                High-Risk Escalation Threshold
+              </div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                Score above which automated hold or supervisor notification is mandated.
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Critical Escalation Score:</span>
+                <strong className="font-mono-code">&ge; 65 / 100</strong>
+              </div>
+            </div>
+
+            <div style={{ padding: '12px', backgroundColor: 'var(--surface-neutral)', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}>
+              <div style={{ fontSize: '12px', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
+                Air-Gapped Offline Operational Engine
+              </div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                Local spatial gradient pipeline for low-connectivity border outposts.
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Engine Status:</span>
+                <strong style={{ color: '#15803d' }}>Local Fallback Active (Zero Cloud Dependency)</strong>
+              </div>
             </div>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* ========================================================= */}
-        {/* TAB 4: SCREENING RULES & THRESHOLDS                       */}
-        {/* ========================================================= */}
-        {activeTab === 'rules' && (
-          <div style={{ padding: '24px' }}>
-            <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '4px' }}>
-              Operational Scoring Thresholds & Algorithm Parameters
-            </div>
-            <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginBottom: '18px' }}>
-              Calibrated multi-engine decision boundaries for automated identity screening
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px' }}>
-              <div style={{ padding: '14px 16px', backgroundColor: '#fbfcfd', borderRadius: '5px', border: '1px solid var(--border-hairline)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                  <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-main)' }}>Facial Match Threshold</span>
-                  <span className="font-mono-code tabular-nums" style={{ fontSize: '12px', fontWeight: 700, color: '#166534' }}>70.0%</span>
-                </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  Scores ≥ 70% indicate facial identity match. Scores &lt; 70% generate biometric discrepancy flags.
-                </div>
-              </div>
-
-              <div style={{ padding: '14px 16px', backgroundColor: '#fbfcfd', borderRadius: '5px', border: '1px solid var(--border-hairline)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                  <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-main)' }}>Forensic Tamper Sensitivity</span>
-                  <span className="font-mono-code tabular-nums" style={{ fontSize: '12px', fontWeight: 700, color: '#92400e' }}>50.0 / 100</span>
-                </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  ELA compression variance & boundary discontinuity index triggering visual heatmap review.
-                </div>
-              </div>
-
-              <div style={{ padding: '14px 16px', backgroundColor: '#fbfcfd', borderRadius: '5px', border: '1px solid var(--border-hairline)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                  <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-main)' }}>Composite High-Risk Threshold</span>
-                  <span className="font-mono-code tabular-nums" style={{ fontSize: '12px', fontWeight: 700, color: '#991b1b' }}>65.0 / 100</span>
-                </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  Overall calculated risk ≥ 65 mandates secondary bay escalation or border denial notice.
-                </div>
-              </div>
-
-              <div style={{ padding: '14px 16px', backgroundColor: '#fbfcfd', borderRadius: '5px', border: '1px solid var(--border-hairline)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                  <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-main)' }}>Cryptographic Chaining</span>
-                  <span className="font-mono-code" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--navy-accent)' }}>SHA-256</span>
-                </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                  Sequential parent digest linkage prevents retroactive ledger modification or record deletion.
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* ADD BLACKLIST RECORD MODAL */}
+      {/* Add Blacklist Modal */}
       {showAddBlacklistModal && (
         <div
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 50,
-            backgroundColor: 'rgba(16, 24, 40, 0.65)',
+            zIndex: 60,
+            backgroundColor: 'rgba(15,23,42,0.5)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            backdropFilter: 'blur(2px)',
           }}
         >
           <div
             style={{
-              backgroundColor: 'var(--surface-white)',
-              borderRadius: '6px',
+              backgroundColor: '#ffffff',
               border: '1px solid var(--border-hairline)',
-              maxWidth: '460px',
+              borderRadius: '6px',
+              maxWidth: '440px',
               width: '100%',
-              padding: '24px',
+              padding: '20px',
               boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
-              fontFamily: 'var(--font-sans)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px', paddingBottom: '10px', borderBottom: '1px solid var(--border-hairline)' }}>
-              <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
-                Register Watchlist / Blacklist Document
-              </h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a' }}>
+                Add Law Enforcement Watchlist Record
+              </div>
               <button
                 onClick={() => setShowAddBlacklistModal(false)}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
@@ -503,84 +663,75 @@ export default function AdminPage({ user }) {
               </button>
             </div>
 
-            <form onSubmit={handleAddBlacklistSubmit}>
-              <div style={{ marginBottom: '12px' }}>
-                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: 'var(--text-body)', marginBottom: '4px' }}>
-                  Document Type *
-                </label>
+            {modalError && (
+              <div style={{ padding: '8px 10px', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '4px', fontSize: '11px', color: '#b91c1c', marginBottom: '12px' }}>
+                {modalError}
+              </div>
+            )}
+
+            <form onSubmit={handleAddBlacklistSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '12px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '10.5px', color: 'var(--text-muted)', marginBottom: '3px' }}>Document Type:</label>
                 <select
                   value={blDocType}
                   onChange={(e) => setBlDocType(e.target.value)}
-                  style={{ width: '100%', padding: '7px 10px', fontSize: '12px', border: '1px solid var(--border-hairline)', borderRadius: '4px', outline: 'none', fontFamily: 'var(--font-sans)', backgroundColor: '#fff' }}
+                  style={{ width: '100%', padding: '6px 8px', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}
                 >
                   <option value="PASSPORT">Passport</option>
                   <option value="AADHAAR">Aadhaar Card</option>
                   <option value="DRIVING_LICENCE">Driving Licence</option>
-                  <option value="VOTER_ID">Voter ID</option>
                 </select>
               </div>
 
-              <div style={{ marginBottom: '12px' }}>
-                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: 'var(--text-body)', marginBottom: '4px' }}>
-                  Document Number *
-                </label>
+              <div>
+                <label style={{ display: 'block', fontSize: '10.5px', color: 'var(--text-muted)', marginBottom: '3px' }}>Document Number:</label>
                 <input
                   type="text"
                   required
+                  placeholder="e.g. Z9982341 or 123456789012"
                   value={blDocNumber}
                   onChange={(e) => setBlDocNumber(e.target.value)}
-                  placeholder="e.g. Z9982341 or 12-digit Aadhaar"
-                  style={{ width: '100%', padding: '7px 10px', fontSize: '12px', border: '1px solid var(--border-hairline)', borderRadius: '4px', outline: 'none', fontFamily: 'var(--font-sans)' }}
+                  style={{ width: '100%', padding: '6px 8px', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}
                 />
               </div>
 
-              <div style={{ marginBottom: '12px' }}>
-                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: 'var(--text-body)', marginBottom: '4px' }}>
-                  Holder Name (Optional)
-                </label>
+              <div>
+                <label style={{ display: 'block', fontSize: '10.5px', color: 'var(--text-muted)', marginBottom: '3px' }}>Subject Full Name (Optional):</label>
                 <input
                   type="text"
+                  placeholder="e.g. RAHUL MEHTA"
                   value={blHolderName}
                   onChange={(e) => setBlHolderName(e.target.value)}
-                  placeholder="Full name if known"
-                  style={{ width: '100%', padding: '7px 10px', fontSize: '12px', border: '1px solid var(--border-hairline)', borderRadius: '4px', outline: 'none', fontFamily: 'var(--font-sans)' }}
+                  style={{ width: '100%', padding: '6px 8px', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}
                 />
               </div>
 
-              <div style={{ marginBottom: '14px' }}>
-                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: 'var(--text-body)', marginBottom: '4px' }}>
-                  Statutory Reason / Law Enforcement Directive *
-                </label>
+              <div>
+                <label style={{ display: 'block', fontSize: '10.5px', color: 'var(--text-muted)', marginBottom: '3px' }}>Enforcement Reason / Notice Code:</label>
                 <textarea
                   rows={2}
                   required
+                  placeholder="e.g. Interpol Red Notice / SSB Travel Prohibition Order #8841"
                   value={blReason}
                   onChange={(e) => setBlReason(e.target.value)}
-                  placeholder="e.g. Reported stolen passport / Interpol diff #4481"
-                  style={{ width: '100%', padding: '7px 10px', fontSize: '12px', border: '1px solid var(--border-hairline)', borderRadius: '4px', outline: 'none', fontFamily: 'var(--font-sans)', resize: 'vertical' }}
+                  style={{ width: '100%', padding: '6px 8px', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}
                 />
               </div>
 
-              {modalError && (
-                <div style={{ marginBottom: '12px', color: '#991b1b', fontSize: '11.5px', fontWeight: 500 }}>
-                  {modalError}
-                </div>
-              )}
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '10px' }}>
                 <button
                   type="button"
                   onClick={() => setShowAddBlacklistModal(false)}
-                  style={{ padding: '7px 16px', fontSize: '12px', fontWeight: 500, backgroundColor: 'var(--surface-white)', border: '1px solid var(--border-hairline)', borderRadius: '4px', cursor: 'pointer' }}
+                  style={{ padding: '6px 12px', border: '1px solid var(--border-hairline)', borderRadius: '4px', background: 'none', cursor: 'pointer' }}
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={modalSubmitting}
-                  style={{ padding: '7px 18px', fontSize: '12px', fontWeight: 600, backgroundColor: '#991b1b', color: '#ffffff', border: 'none', borderRadius: '4px', cursor: modalSubmitting ? 'not-allowed' : 'pointer' }}
+                  style={{ padding: '6px 14px', backgroundColor: '#0f172a', color: '#ffffff', border: 'none', borderRadius: '4px', fontWeight: 600, cursor: 'pointer' }}
                 >
-                  {modalSubmitting ? 'Registering…' : 'Register to Watchlist'}
+                  {modalSubmitting ? 'Registering…' : 'Register Record'}
                 </button>
               </div>
             </form>

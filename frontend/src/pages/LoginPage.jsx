@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Shield, Lock, MapPin, KeyRound, ArrowRight } from 'lucide-react';
+import { Shield, Lock, MapPin, KeyRound, ArrowRight, CheckCircle2 } from 'lucide-react';
 import { loginOfficer, getCheckpoints } from '../services/api';
 
 export default function LoginPage({ setUser }) {
@@ -10,7 +10,6 @@ export default function LoginPage({ setUser }) {
   const [checkpointsList, setCheckpointsList] = useState([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [showDemoProfiles, setShowDemoProfiles] = useState(true);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -44,7 +43,7 @@ export default function LoginPage({ setUser }) {
       };
       setUser(userProfile);
       localStorage.setItem('ssb_officer', JSON.stringify(userProfile));
-      navigate('/dashboard');
+      navigate('/screening');
     } catch (err) {
       setError(err.response?.data?.detail || 'Authentication failed. Please verify badge ID and password.');
     } finally {
@@ -60,12 +59,12 @@ export default function LoginPage({ setUser }) {
 
   const inputStyle = {
     width: '100%',
-    padding: '8px 12px',
-    fontSize: '12.5px',
+    padding: '7px 10px',
+    fontSize: '12px',
     border: '1px solid var(--border-hairline)',
     borderRadius: '4px',
     backgroundColor: '#ffffff',
-    color: 'var(--text-main)',
+    color: '#0f172a',
     outline: 'none',
     fontFamily: 'var(--font-sans)',
   };
@@ -73,7 +72,7 @@ export default function LoginPage({ setUser }) {
   return (
     <div
       style={{
-        minHeight: 'calc(100vh - 52px)',
+        minHeight: 'calc(100vh - 48px)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -86,66 +85,62 @@ export default function LoginPage({ setUser }) {
         style={{
           maxWidth: '400px',
           width: '100%',
-          backgroundColor: 'var(--surface-white)',
+          backgroundColor: '#ffffff',
           border: '1px solid var(--border-hairline)',
           borderRadius: '6px',
-          padding: '32px 28px',
-          boxShadow: '0 2px 10px rgba(16, 24, 40, 0.05)',
+          padding: '28px 24px',
+          boxShadow: '0 2px 8px rgba(15, 23, 42, 0.04)',
         }}
       >
-        {/* Branding Crest */}
-        <div style={{ textAlign: 'center', marginBottom: '24px' }}>
+        {/* Crest */}
+        <div style={{ textAlign: 'center', marginBottom: '20px' }}>
           <div
             style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '8px',
-              backgroundColor: 'var(--navy-accent)',
+              width: '36px',
+              height: '36px',
+              borderRadius: '6px',
+              backgroundColor: '#0f172a',
               color: '#ffffff',
               display: 'inline-flex',
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              marginBottom: '12px',
-              boxShadow: '0 2px 6px rgba(30, 58, 95, 0.2)',
+              marginBottom: '10px',
             }}
           >
-            <span style={{ fontSize: '12px', fontWeight: 800, letterSpacing: '0.8px', lineHeight: 1 }}>
+            <span style={{ fontSize: '11px', fontWeight: 800, letterSpacing: '0.6px', lineHeight: 1 }}>
               SSB
             </span>
-            <span style={{ width: '18px', height: '2px', backgroundColor: '#f59e0b', marginTop: '3px', borderRadius: '1px' }} />
+            <span style={{ width: '16px', height: '2px', backgroundColor: '#f59e0b', marginTop: '2px', borderRadius: '1px' }} />
           </div>
 
-          <h1 style={{ fontSize: '17px', fontWeight: 700, color: 'var(--text-main)', margin: '0 0 3px', letterSpacing: '-0.02em' }}>
-            ECLIPSE Console
+          <h1 style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', margin: '0 0 2px', letterSpacing: '-0.02em' }}>
+            ECLIPSE Screening Console
           </h1>
-          <p style={{ fontSize: '11.5px', color: 'var(--text-muted)', margin: 0, textTransform: 'uppercase', letterSpacing: '0.4px', fontWeight: 600 }}>
-            Sashastra Seema Bal · MHA Border Workstation
+          <p style={{ fontSize: '11px', color: 'var(--text-muted)', margin: 0 }}>
+            Sashastra Seema Bal · SIH26188 Institutional Access
           </p>
         </div>
 
         {error && (
           <div
             style={{
-              padding: '9px 12px',
-              backgroundColor: 'var(--status-red-bg)',
-              border: '1px solid var(--status-red-border)',
+              padding: '8px 10px',
+              backgroundColor: '#fef2f2',
+              border: '1px solid #fecaca',
               borderRadius: '4px',
-              color: 'var(--status-red-text)',
-              fontSize: '11.5px',
+              fontSize: '11px',
+              color: '#b91c1c',
               marginBottom: '14px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
             }}
           >
-            <span>{error}</span>
+            {error}
           </div>
         )}
 
-        <form onSubmit={handleLogin}>
-          <div style={{ marginBottom: '14px' }}>
-            <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: 'var(--text-body)', marginBottom: '4px' }}>
+        <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div>
+            <label style={{ display: 'block', fontSize: '10.5px', fontWeight: 600, color: 'var(--text-body)', marginBottom: '3px' }}>
               Officer Badge ID
             </label>
             <input
@@ -158,8 +153,8 @@ export default function LoginPage({ setUser }) {
             />
           </div>
 
-          <div style={{ marginBottom: '14px' }}>
-            <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: 'var(--text-body)', marginBottom: '4px' }}>
+          <div>
+            <label style={{ display: 'block', fontSize: '10.5px', fontWeight: 600, color: 'var(--text-body)', marginBottom: '3px' }}>
               Access Password
             </label>
             <input
@@ -167,23 +162,23 @@ export default function LoginPage({ setUser }) {
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter secure credentials"
+              placeholder="••••••••"
               style={inputStyle}
             />
           </div>
 
-          <div style={{ marginBottom: '18px' }}>
-            <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: 'var(--text-body)', marginBottom: '4px' }}>
-              Designated Border Checkpoint
+          <div>
+            <label style={{ display: 'block', fontSize: '10.5px', fontWeight: 600, color: 'var(--text-body)', marginBottom: '3px' }}>
+              Operational Checkpoint Terminal
             </label>
             <select
               value={checkpoint}
               onChange={(e) => setCheckpoint(e.target.value)}
-              style={{ ...inputStyle, cursor: 'pointer' }}
+              style={inputStyle}
             >
               {checkpointsList.map((cp) => (
-                <option key={cp.id} value={cp.name || cp.location}>
-                  {cp.checkpoint_code ? `${cp.checkpoint_code} — ${cp.name}` : cp.name || cp.location}
+                <option key={cp.id} value={cp.name}>
+                  {cp.checkpoint_code ? `${cp.checkpoint_code} — ${cp.name}` : cp.name}
                 </option>
               ))}
             </select>
@@ -194,90 +189,73 @@ export default function LoginPage({ setUser }) {
             disabled={loading}
             style={{
               width: '100%',
-              padding: '10px 16px',
-              fontSize: '13px',
-              fontWeight: 600,
-              backgroundColor: 'var(--navy-accent)',
+              padding: '8px 12px',
+              backgroundColor: '#0f172a',
               color: '#ffffff',
               border: 'none',
               borderRadius: '4px',
-              cursor: loading ? 'not-allowed' : 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-              boxShadow: '0 1px 2px rgba(16, 24, 40, 0.08)',
-              transition: 'all 120ms ease',
+              fontSize: '12px',
+              fontWeight: 700,
+              letterSpacing: '0.3px',
+              cursor: 'pointer',
+              marginTop: '6px',
             }}
           >
-            <span>{loading ? 'Authenticating…' : 'Sign In to Workstation'}</span>
-            {!loading && <ArrowRight style={{ width: '13px', height: '13px' }} />}
+            {loading ? 'Authenticating…' : 'Authenticate Session'}
           </button>
         </form>
 
-        {/* Demo profiles */}
-        <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--border-hairline)' }}>
-          <button
-            type="button"
-            onClick={() => setShowDemoProfiles(!showDemoProfiles)}
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              background: 'none',
-              border: 'none',
-              cursor: 'pointer',
-              padding: 0,
-              fontSize: '11px',
-              fontWeight: 600,
-              color: 'var(--text-muted)',
-              marginBottom: '8px',
-            }}
-          >
-            <span>Demo Officer Profiles</span>
-            <span style={{ fontSize: '10px' }}>{showDemoProfiles ? '▲' : '▼'}</span>
-          </button>
+        {/* Demo Fast-Login Profiles */}
+        <div style={{ marginTop: '20px', paddingTop: '14px', borderTop: '1px solid var(--border-hairline)' }}>
+          <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '8px' }}>
+            Operational Demonstration Credentials
+          </div>
 
-          {showDemoProfiles && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-              {[
-                { label: 'Border Officer', badge: 'SSB-7741', pass: 'officer123', loc: 'Raxaul Checkpoint Unit A' },
-                { label: 'Supervisor', badge: 'SSB-1002', pass: 'super123', loc: 'Raniganj Integrated Checkpost' },
-                { label: 'Senior Analyst', badge: 'SSB-5099', pass: 'analyst123', loc: 'Panitanki Land Port Unit' },
-                { label: 'Commandant', badge: 'SSB-0001', pass: 'admin123', loc: 'Raxaul Checkpoint Unit A' },
-              ].map((persona) => (
-                <button
-                  key={persona.badge}
-                  type="button"
-                  onClick={() => setDemoAccount(persona.badge, persona.pass, persona.loc)}
-                  style={{
-                    textAlign: 'left',
-                    padding: '6px 10px',
-                    border: '1px solid var(--border-hairline)',
-                    borderRadius: '4px',
-                    backgroundColor: '#fbfcfd',
-                    cursor: 'pointer',
-                    fontSize: '11px',
-                    color: 'var(--text-body)',
-                    fontFamily: 'var(--font-sans)',
-                    transition: 'all 120ms ease',
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--navy-accent-light)')}
-                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#fbfcfd')}
-                >
-                  <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>{persona.label}</div>
-                  <div className="font-mono-code" style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                    {persona.badge}
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <button
+              type="button"
+              onClick={() => setDemoAccount('SSB-7741', 'officer123', 'Raxaul Checkpoint Unit A')}
+              style={{
+                padding: '6px 8px',
+                border: '1px solid var(--border-hairline)',
+                borderRadius: '4px',
+                backgroundColor: 'var(--surface-neutral)',
+                textAlign: 'left',
+                cursor: 'pointer',
+                fontSize: '11px',
+                display: 'flex',
+                justifyContent: 'space-between',
+              }}
+            >
+              <div>
+                <strong>Inspector R. K. Sharma</strong>
+                <span style={{ color: 'var(--text-muted)', marginLeft: '4px' }}>(Officer)</span>
+              </div>
+              <span className="font-mono-code" style={{ color: 'var(--text-muted)' }}>SSB-7741</span>
+            </button>
 
-        <div style={{ textAlign: 'center', marginTop: '16px', fontSize: '10.5px', color: 'var(--text-muted)' }}>
-          Local Edge Security · 100% On-Device Processing · No Cloud Leakage
+            <button
+              type="button"
+              onClick={() => setDemoAccount('SSB-8890', 'super123', 'Raxaul Checkpoint Unit A')}
+              style={{
+                padding: '6px 8px',
+                border: '1px solid var(--border-hairline)',
+                borderRadius: '4px',
+                backgroundColor: 'var(--surface-neutral)',
+                textAlign: 'left',
+                cursor: 'pointer',
+                fontSize: '11px',
+                display: 'flex',
+                justifyContent: 'space-between',
+              }}
+            >
+              <div>
+                <strong>Deputy Commandant A. Verma</strong>
+                <span style={{ color: 'var(--text-muted)', marginLeft: '4px' }}>(Supervisor)</span>
+              </div>
+              <span className="font-mono-code" style={{ color: 'var(--text-muted)' }}>SSB-8890</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

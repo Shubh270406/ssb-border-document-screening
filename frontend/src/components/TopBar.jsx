@@ -1,5 +1,5 @@
 import React from 'react';
-import { LogOut, MapPin, Shield, Activity } from 'lucide-react';
+import { LogOut, MapPin, Shield, Activity, RefreshCw } from 'lucide-react';
 
 export default function TopBar({
   user,
@@ -12,104 +12,106 @@ export default function TopBar({
   const isSupervisor = user?.role === 'SUPERVISOR' || user?.role === 'ADMIN';
 
   return (
-    <div
+    <header
       style={{
-        height: '52px',
+        height: '48px',
         backgroundColor: 'var(--surface-white)',
         borderBottom: '1px solid var(--border-hairline)',
-        padding: '0 24px',
+        padding: '0 18px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
         position: 'sticky',
         top: 0,
-        zIndex: 40,
+        zIndex: 50,
         userSelect: 'none',
       }}
     >
-      {/* Left: Branding */}
+      {/* Left: Institutional Crest & System Title */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
         <div
           style={{
-            width: '32px',
-            height: '32px',
-            borderRadius: '6px',
-            backgroundColor: 'var(--navy-accent)',
+            width: '28px',
+            height: '28px',
+            borderRadius: '4px',
+            backgroundColor: '#0f172a',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
             color: '#ffffff',
-            boxShadow: '0 1px 2px rgba(16,24,40,0.08)',
+            boxShadow: '0 1px 2px rgba(15,23,42,0.12)',
             flexShrink: 0,
           }}
         >
-          <span style={{ fontSize: '10px', fontWeight: 800, letterSpacing: '0.8px', lineHeight: 1 }}>
+          <span style={{ fontSize: '9.5px', fontWeight: 800, letterSpacing: '0.6px', lineHeight: 1 }}>
             SSB
           </span>
-          <span style={{ width: '16px', height: '2px', backgroundColor: '#f59e0b', marginTop: '2px', borderRadius: '1px' }} />
+          <span style={{ width: '14px', height: '2px', backgroundColor: '#f59e0b', marginTop: '2px', borderRadius: '1px' }} />
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
             <span
               style={{
                 fontSize: '13px',
                 fontWeight: 700,
-                color: 'var(--text-main)',
-                letterSpacing: '0.4px',
+                color: '#0f172a',
+                letterSpacing: '0.5px',
               }}
             >
               ECLIPSE
             </span>
             <span
               style={{
-                fontSize: '10px',
-                fontWeight: 600,
-                padding: '1px 5px',
-                borderRadius: '3px',
-                backgroundColor: 'var(--navy-accent-light)',
-                color: 'var(--navy-accent)',
+                fontSize: '11px',
+                fontWeight: 500,
+                color: 'var(--text-muted)',
                 letterSpacing: '0.3px',
+                textTransform: 'uppercase',
               }}
             >
-              v2.4 SECURE
+              SSB Border Document Screening
             </span>
           </div>
+
           <span
             style={{
               fontSize: '10px',
-              fontWeight: 500,
-              color: 'var(--text-muted)',
-              letterSpacing: '0.2px',
-              textTransform: 'uppercase',
+              fontWeight: 600,
+              padding: '1px 6px',
+              borderRadius: '3px',
+              backgroundColor: 'var(--surface-neutral)',
+              color: 'var(--text-body)',
+              border: '1px solid var(--border-hairline)',
+              letterSpacing: '0.3px',
             }}
           >
-            SSB Border Document Screening Console
+            SIH26188
           </span>
         </div>
       </div>
 
-      {/* Right: Operational Status, Checkpoint, Officer Session */}
+      {/* Right: Operational Context (Checkpoint, System Status, Officer Session) */}
       {user && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          {/* System Health / Diagnostics trigger */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          {/* System Status Indicator (Interactive Diagnostics Modal Trigger) */}
           <button
             onClick={onOpenDiagnostics}
-            title="Open System Diagnostics"
+            title="View Subsystem Health Diagnostics"
             style={{
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '4px 9px',
+              padding: '3px 8px',
               backgroundColor: '#f0fdf4',
-              border: '1px solid #dcfce7',
+              border: '1px solid #bbf7d0',
               borderRadius: '4px',
               cursor: 'pointer',
-              color: '#166534',
+              color: '#15803d',
               fontSize: '11px',
-              fontWeight: 500,
-              transition: 'all 150ms ease',
+              fontWeight: 600,
+              transition: 'all 120ms ease',
             }}
           >
             <span
@@ -117,28 +119,29 @@ export default function TopBar({
                 width: '6px',
                 height: '6px',
                 borderRadius: '50%',
-                backgroundColor: '#22c55e',
-                boxShadow: '0 0 0 2px rgba(34, 197, 94, 0.2)',
+                backgroundColor: '#16a34a',
+                boxShadow: '0 0 0 2px rgba(22, 163, 74, 0.25)',
               }}
             />
-            <span>SYSTEM ONLINE</span>
+            <span>SYSTEM OPERATIONAL</span>
           </button>
 
-          {/* Checkpoint Indicator / Selector */}
+          {/* Border Checkpoint Context */}
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '4px 10px',
+              padding: '3px 8px',
               backgroundColor: 'var(--surface-neutral)',
               border: '1px solid var(--border-hairline)',
               borderRadius: '4px',
-              fontSize: '11px',
+              fontSize: '11.5px',
               color: 'var(--text-body)',
             }}
           >
             <MapPin style={{ width: '12px', height: '12px', color: 'var(--text-muted)', flexShrink: 0 }} />
+            <span style={{ color: 'var(--text-muted)', fontSize: '10.5px' }}>CP:</span>
             {isSupervisor && checkpoints.length > 0 ? (
               <select
                 value={selectedCheckpoint?.id || ''}
@@ -146,14 +149,14 @@ export default function TopBar({
                 style={{
                   background: 'none',
                   border: 'none',
-                  fontSize: '11px',
+                  fontSize: '11.5px',
                   fontWeight: 600,
-                  color: 'var(--text-main)',
+                  color: '#0f172a',
                   cursor: 'pointer',
                   outline: 'none',
-                  maxWidth: '220px',
+                  maxWidth: '210px',
                 }}
-                title="Select Checkpoint"
+                title="Switch Operational Checkpoint"
               >
                 {checkpoints.map((cp) => (
                   <option key={cp.id} value={cp.id}>
@@ -162,24 +165,33 @@ export default function TopBar({
                 ))}
               </select>
             ) : (
-              <span style={{ fontWeight: 600, color: 'var(--text-main)', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span
+                style={{
+                  fontWeight: 600,
+                  color: '#0f172a',
+                  maxWidth: '200px',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
                 {user.checkpoint_location || selectedCheckpoint?.name || 'Raxaul Checkpoint Unit A'}
               </span>
             )}
           </div>
 
-          {/* Officer Credentials & Sign Out */}
+          {/* Active Officer Identity & Sign Out */}
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '12px',
-              paddingLeft: '16px',
+              gap: '10px',
+              paddingLeft: '12px',
               borderLeft: '1px solid var(--border-hairline)',
             }}
           >
-            <div style={{ textAlign: 'right', lineHeight: 1.3 }}>
-              <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-main)' }}>
+            <div style={{ textAlign: 'right', lineHeight: 1.25 }}>
+              <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#0f172a' }}>
                 {user.full_name || 'Inspector R. K. Sharma'}
               </div>
               <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
@@ -195,9 +207,9 @@ export default function TopBar({
 
             <button
               onClick={onLogout}
-              title="Sign Out"
+              title="Sign Out Session"
               style={{
-                padding: '6px',
+                padding: '5px',
                 backgroundColor: 'transparent',
                 border: '1px solid var(--border-hairline)',
                 borderRadius: '4px',
@@ -206,12 +218,12 @@ export default function TopBar({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                transition: 'all 150ms ease',
+                transition: 'all 120ms ease',
               }}
               onMouseEnter={(e) => {
                 e.currentTarget.style.backgroundColor = '#fef2f2';
-                e.currentTarget.style.borderColor = '#fee2e2';
-                e.currentTarget.style.color = '#991b1b';
+                e.currentTarget.style.borderColor = '#fecaca';
+                e.currentTarget.style.color = '#b91c1c';
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.backgroundColor = 'transparent';
@@ -224,6 +236,6 @@ export default function TopBar({
           </div>
         </div>
       )}
-    </div>
+    </header>
   );
 }

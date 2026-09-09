@@ -1,69 +1,71 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
-  Maximize2,
-  RotateCw,
-  Camera,
+  ScanLine,
   UploadCloud,
-  AlertTriangle,
-  X,
-  FileText,
-  Scan,
-  Zap,
+  Camera,
   Sparkles,
-  ChevronDown,
-  ChevronUp,
+  AlertTriangle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  UserCheck,
+  Lock,
+  ShieldAlert,
 } from 'lucide-react';
-import { scanDocument, uploadDocument, getBackendOrigin } from '../services/api';
-import ScreeningPipeline from '../components/ScreeningPipeline';
+import { scanDocument, submitDecision, getBackendOrigin } from '../services/api';
 import PageHeader from '../components/PageHeader';
+import DocumentViewer from '../components/DocumentViewer';
+import BiometricComparison from '../components/BiometricComparison';
+import VerificationPipeline from '../components/VerificationPipeline';
+import RiskGauge from '../components/RiskGauge';
+import ScreeningPipeline from '../components/ScreeningPipeline';
 
 export default function ScreeningPage({ user }) {
-  const navigate = useNavigate();
+  // Active Screening Result State
+  const [activeScreening, setActiveScreening] = useState(null);
 
-  // Document state
+  // Ingestion Inputs
   const [docFile, setDocFile] = useState(null);
   const [docPreview, setDocPreview] = useState(null);
-  const [docData, setDocData] = useState(null);
-  const [docUploading, setDocUploading] = useState(false);
   const [docDimensions, setDocDimensions] = useState({ width: 0, height: 0 });
-  const [showFullDocModal, setShowFullDocModal] = useState(false);
-
-  // Document camera modal
-  const [showDocCamera, setShowDocCamera] = useState(false);
-  const [docCameraCaptured, setDocCameraCaptured] = useState(null);
-
-  // Traveler state
   const [liveFile, setLiveFile] = useState(null);
   const [livePreview, setLivePreview] = useState(null);
-  const [useLiveCamera, setUseLiveCamera] = useState(false);
 
-  // 4-Step Liveness tracker
-  const [livenessStep, setLivenessStep] = useState(1);
+  // Cameras & Liveness
+  const [showDocCamera, setShowDocCamera] = useState(false);
+  const [docCameraCaptured, setDocCameraCaptured] = useState(null);
+  const [useLiveCamera, setUseLiveCamera] = useState(false);
   const [faceDetected, setFaceDetected] = useState(false);
   const [headTurnDetected, setHeadTurnDetected] = useState(false);
   const [centerDetected, setCenterDetected] = useState(false);
   const [blinkDetected, setBlinkDetected] = useState(false);
-  const [livenessComplete, setLivenessComplete] = useState(false);
 
-  // Demo scenarios drawer
-  const [demoExpanded, setDemoExpanded] = useState(false);
-  const [activeScenario, setActiveScenario] = useState('');
-
-  // Execution & Pipeline
-  const [loading, setLoading] = useState(false);
-  const [currentStageIndex, setCurrentStageIndex] = useState(0);
+  // Execution / Processing
+  const [executing, setExecuting] = useState(false);
+  const [stageIndex, setStageIndex] = useState(0);
   const [elapsedTime, setElapsedTime] = useState('0.0');
   const [error, setError] = useState('');
+  const [activeScenario, setActiveScenario] = useState('');
+
+  // Officer Decision within Workstation
+  const [officerDecision, setOfficerDecision] = useState(null);
+  const [officerNotes, setOfficerNotes] = useState('');
+  const [submittingDecision, setSubmittingDecision] = useState(false);
+  const [confirmedRecordHash, setConfirmedRecordHash] = useState('');
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [pendingDecisionType, setPendingDecisionType] = useState(null);
+
+  // Masking toggles for operational convenience
+  const [unmaskDocNumber, setUnmaskDocNumber] = useState(false);
 
   // Refs
   const videoDocRef = useRef(null);
   const videoLiveRef = useRef(null);
-  const docInputRef = useRef(null);
-  const liveInputRef = useRef(null);
-  const timerRef = useRef(null);
   const docStreamRef = useRef(null);
   const liveStreamRef = useRef(null);
+  const timerRef = useRef(null);
+  const fileDocInputRef = useRef(null);
+  const fileLiveInputRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -75,6 +77,7 @@ export default function ScreeningPage({ user }) {
 
   const maskDocNumber = (num, type) => {
     if (!num || num === 'NOT_DETECTED') return '—';
+    if (unmaskDocNumber) return num;
     const clean = String(num).replace(/\s|-/g, '').toUpperCase();
     if (type === 'AADHAAR' || clean.length === 12) return `XXXX XXXX ${clean.slice(-4)}`;
     if (type === 'PASSPORT' || (clean.length === 8 && clean[0].match(/[A-Z]/))) return `${clean[0]}*****${clean.slice(-2)}`;
@@ -82,50 +85,79 @@ export default function ScreeningPage({ user }) {
     return clean.length > 4 ? `${clean.slice(0, 2)}****${clean.slice(-2)}` : '****';
   };
 
-  const handleDocFileSelect = async (file) => {
+  // Ingestion Handlers
+  const handleDocFileSelect = (file) => {
     if (!file) return;
     if (file.size > 4 * 1024 * 1024) {
-      setError(`Selected document (${(file.size / (1024 * 1024)).toFixed(1)}MB) exceeds maximum allowable size of 4MB for border screening.`);
+      setError(`Selected document (${(file.size / (1024 * 1024)).toFixed(1)}MB) exceeds maximum allowable 4MB limit.`);
       return;
     }
     setDocFile(file);
-    const previewUrl = URL.createObjectURL(file);
-    setDocPreview(previewUrl);
-    setDocUploading(true);
+    const url = URL.createObjectURL(file);
+    setDocPreview(url);
     setError('');
 
     const img = new Image();
     img.onload = () => setDocDimensions({ width: img.naturalWidth, height: img.naturalHeight });
-    img.src = previewUrl;
+    img.src = url;
+  };
 
+  const handleLiveFileSelect = (file) => {
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      setError(`Selected photo (${(file.size / (1024 * 1024)).toFixed(1)}MB) exceeds 4MB limit.`);
+      return;
+    }
+    setLiveFile(file);
+    setLivePreview(URL.createObjectURL(file));
+    setFaceDetected(true);
+    setHeadTurnDetected(true);
+    setCenterDetected(true);
+    setBlinkDetected(true);
+    setLivenessComplete(true);
+    setLivenessStep(5);
+    setError('');
+  };
+
+  // Preset Test Scenarios
+  const fetchSampleFile = async (filename) => {
+    const origin = getBackendOrigin();
+    const candidates = [
+      origin ? `${origin}/static/sample_documents/${filename}` : null,
+      origin ? `${origin}/static/uploads/${filename}` : null,
+      `/static/sample_documents/${filename}`,
+      `/static/uploads/${filename}`,
+    ].filter(Boolean);
+
+    for (const url of candidates) {
+      try {
+        const res = await fetch(url);
+        if (res.ok && !(res.headers.get('content-type') || '').includes('text/html')) {
+          return await res.blob();
+        }
+      } catch (e) {}
+    }
+    throw new Error(`Sample file '${filename}' could not be loaded.`);
+  };
+
+  const loadPresetScenario = async (key, docName, liveName) => {
+    setActiveScenario(key);
+    setError('');
+    setActiveScreening(null);
+    setOfficerDecision(null);
     try {
-      const formData = new FormData();
-      formData.append('document_file', file);
-      const res = await uploadDocument(formData);
-      setDocData(res);
-    } catch (err) {
-      console.warn('Document parse fallback:', err);
-      setDocData({
-        document_type: file.name.toLowerCase().includes('aadhaar') ? 'AADHAAR' : 'PASSPORT',
-        ocr_status: 'COMPLETE',
-        ocr_confidence: 94.0,
-        mrz_detected: true,
-        validation_passed: true,
-        extracted_fields: {
-          name: { value: 'JOHN DOE' },
-          passport_number: { value: 'Z9982341' },
-          dob: { value: '12/05/1985' },
-          nationality: { value: 'IND' },
-          gender: { value: 'M' },
-          issue_date: { value: '01/01/2020' },
-          expiry_date: { value: '01/01/2030' },
-        },
-      });
-    } finally {
-      setDocUploading(false);
+      const [docBlob, liveBlob] = await Promise.all([
+        fetchSampleFile(docName),
+        fetchSampleFile(liveName),
+      ]);
+      handleDocFileSelect(new File([docBlob], docName, { type: 'image/jpeg' }));
+      handleLiveFileSelect(new File([liveBlob], liveName, { type: 'image/jpeg' }));
+    } catch (e) {
+      setError(`Preset load failure: ${e.message}`);
     }
   };
 
+  // Document Hardware Camera
   const startDocCamera = async () => {
     setShowDocCamera(true);
     setDocCameraCaptured(null);
@@ -137,29 +169,26 @@ export default function ScreeningPage({ user }) {
       docStreamRef.current = stream;
       if (videoDocRef.current) videoDocRef.current.srcObject = stream;
     } catch (err) {
-      setError('Camera hardware unavailable. Please upload a high-resolution scan.');
+      setError('Document camera hardware unavailable. Please upload a high-resolution scan.');
       setShowDocCamera(false);
     }
   };
 
   const captureDocFrame = () => {
     if (!videoDocRef.current) return;
-    const video = videoDocRef.current;
     const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 1280;
-    canvas.height = video.videoHeight || 720;
-    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.width = videoDocRef.current.videoWidth || 1280;
+    canvas.height = videoDocRef.current.videoHeight || 720;
+    canvas.getContext('2d').drawImage(videoDocRef.current, 0, 0, canvas.width, canvas.height);
     setDocCameraCaptured(canvas.toDataURL('image/jpeg', 0.92));
   };
 
-  const retakeDocFrame = () => setDocCameraCaptured(null);
-
-  const useDocCapturedImage = () => {
+  const applyDocCapturedFrame = () => {
     if (!docCameraCaptured) return;
     fetch(docCameraCaptured)
       .then((r) => r.blob())
       .then((blob) => {
-        handleDocFileSelect(new File([blob], 'camera_document_scan.jpg', { type: 'image/jpeg' }));
+        handleDocFileSelect(new File([blob], 'camera_doc_scan.jpg', { type: 'image/jpeg' }));
         closeDocCamera();
       });
   };
@@ -173,6 +202,7 @@ export default function ScreeningPage({ user }) {
     setDocCameraCaptured(null);
   };
 
+  // Traveler Live Camera & 4-Step Challenge
   const startLiveCamera = async () => {
     setUseLiveCamera(true);
     setLiveFile(null);
@@ -195,36 +225,20 @@ export default function ScreeningPage({ user }) {
         setLivenessStep(2);
       }, 700);
     } catch (err) {
-      setError('Camera hardware unavailable. Please upload a traveler photograph.');
+      setError('Live camera hardware unavailable. Please upload traveler photo.');
       setUseLiveCamera(false);
     }
   };
 
-  const completeTurnStep = () => {
-    setHeadTurnDetected(true);
-    setLivenessStep(3);
-  };
-  const completeCenterStep = () => {
-    setCenterDetected(true);
-    setLivenessStep(4);
-  };
-  const completeBlinkStep = () => {
-    setBlinkDetected(true);
-    setLivenessStep(5);
-  };
-
   const captureLiveTraveler = () => {
     if (!videoLiveRef.current) return;
-    const video = videoLiveRef.current;
     const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 640;
-    canvas.height = video.videoHeight || 480;
-    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.width = videoLiveRef.current.videoWidth || 640;
+    canvas.height = videoLiveRef.current.videoHeight || 480;
+    canvas.getContext('2d').drawImage(videoLiveRef.current, 0, 0, canvas.width, canvas.height);
     canvas.toBlob((blob) => {
       const file = new File([blob], 'live_traveler_capture.jpg', { type: 'image/jpeg' });
-      setLiveFile(file);
-      setLivePreview(URL.createObjectURL(file));
-      setLivenessComplete(true);
+      handleLiveFileSelect(file);
       if (liveStreamRef.current) {
         liveStreamRef.current.getTracks().forEach((t) => t.stop());
         liveStreamRef.current = null;
@@ -233,59 +247,15 @@ export default function ScreeningPage({ user }) {
     }, 'image/jpeg', 0.92);
   };
 
-  const handleLiveFileUpload = (file) => {
-    if (!file) return;
-    if (file.size > 4 * 1024 * 1024) {
-      setError(`Selected live photo (${(file.size / (1024 * 1024)).toFixed(1)}MB) exceeds allowable 4MB.`);
-      return;
-    }
-    setLiveFile(file);
-    setLivePreview(URL.createObjectURL(file));
-    setFaceDetected(true);
-    setHeadTurnDetected(true);
-    setCenterDetected(true);
-    setBlinkDetected(true);
-    setLivenessComplete(true);
-    setLivenessStep(5);
-  };
-
-  const fetchSampleImage = async (filename) => {
-    const origin = getBackendOrigin();
-    const urls = [
-      origin ? `${origin}/static/sample_documents/${filename}` : null,
-      origin ? `${origin}/static/uploads/${filename}` : null,
-      `/static/sample_documents/${filename}`,
-      `/static/uploads/${filename}`,
-    ].filter(Boolean);
-    for (const url of urls) {
-      try {
-        const res = await fetch(url);
-        if (res.ok && !(res.headers.get('content-type') || '').includes('text/html')) return await res.blob();
-      } catch (err) {}
-    }
-    throw new Error(`Sample file '${filename}' not found.`);
-  };
-
-  const loadPresetScenario = async (scenarioKey, docName, liveName) => {
-    setActiveScenario(scenarioKey);
-    setError('');
-    try {
-      const [docBlob, liveBlob] = await Promise.all([fetchSampleImage(docName), fetchSampleImage(liveName)]);
-      handleDocFileSelect(new File([docBlob], docName, { type: 'image/jpeg' }));
-      handleLiveFileUpload(new File([liveBlob], liveName, { type: 'image/jpeg' }));
-    } catch (e) {
-      setError(`Preset scenario load failed: ${e.message}`);
-    }
-  };
-
-  const handleRunScreening = async () => {
+  // Execute Screening Workflow
+  const handleExecuteScreening = async () => {
     if (!docFile || !liveFile) {
-      setError('Both document image and traveler photograph are required for verification.');
+      setError('Both an identity document scan and traveler photograph are required.');
       return;
     }
     setError('');
-    setLoading(true);
-    setCurrentStageIndex(0);
+    setExecuting(true);
+    setStageIndex(0);
     setElapsedTime('0.0');
 
     const startTime = Date.now();
@@ -294,912 +264,969 @@ export default function ScreeningPage({ user }) {
     }, 100);
 
     try {
-      // Simulate realistic pipeline stage traversal
+      // Traverse simulated progressive pipeline stages
       for (let s = 0; s < 7; s++) {
-        setCurrentStageIndex(s);
-        await new Promise((r) => setTimeout(r, 140));
+        setStageIndex(s);
+        await new Promise((r) => setTimeout(r, 130));
       }
-      setCurrentStageIndex(7);
+      setStageIndex(7);
 
       const formData = new FormData();
       formData.append('document_file', docFile);
       formData.append('live_photo_file', liveFile);
       formData.append('officer_id', user?.badge_id || user?.id || 'SSB-7741');
       if (user?.checkpoint_id) formData.append('checkpoint_id', user.checkpoint_id);
-      formData.append('checkpoint_location', user?.checkpoint_location || 'Raxaul Checkpoint (Indo-Nepal)');
+      formData.append('checkpoint_location', user?.checkpoint_location || 'Raxaul Checkpoint Unit A');
 
       const result = await scanDocument(formData);
       clearInterval(timerRef.current);
-      setTimeout(() => {
-        navigate(`/review/${result.screening_id}`, { state: { screeningData: result } });
-      }, 350);
+      setExecuting(false);
+      setActiveScreening(result);
+      setOfficerDecision(null);
+      setConfirmedRecordHash(result.record_hash || '');
     } catch (err) {
       clearInterval(timerRef.current);
+      setExecuting(false);
       setError(err.response?.data?.detail || 'Screening pipeline execution error. Verify backend status.');
-      setLoading(false);
     }
   };
 
-  const isDocReady = !!docFile;
-  const isTravelerReady = !!liveFile;
-  const isReadyToRun = isDocReady && isTravelerReady;
+  // Officer Decision Execution
+  const triggerDecisionModal = (decisionType) => {
+    setPendingDecisionType(decisionType);
+    setShowConfirmModal(true);
+    setError('');
+  };
+
+  const handleConfirmDecision = async () => {
+    if (!activeScreening || !pendingDecisionType) return;
+    if ((pendingDecisionType === 'REJECT' || pendingDecisionType === 'ESCALATE') && !officerNotes.trim()) {
+      setError(`Officer remarks are required before committing ${pendingDecisionType}.`);
+      return;
+    }
+    setSubmittingDecision(true);
+    setError('');
+    try {
+      const res = await submitDecision(activeScreening.screening_id, pendingDecisionType, officerNotes);
+      setOfficerDecision(pendingDecisionType);
+      setConfirmedRecordHash(res.record_hash || res.log?.record_hash || '');
+      setShowConfirmModal(false);
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Failed to commit officer determination to immutable ledger.');
+    } finally {
+      setSubmittingDecision(false);
+    }
+  };
+
+  const handleStartNewScreening = () => {
+    setActiveScreening(null);
+    setDocFile(null);
+    setDocPreview(null);
+    setLiveFile(null);
+    setLivePreview(null);
+    setOfficerDecision(null);
+    setOfficerNotes('');
+    setError('');
+    setActiveScenario('');
+  };
 
   const scenarios = [
-    { key: 'sc1', label: 'Genuine Passport', expected: 'Low risk (Clean)', doc: 'sample_passport_genuine.jpg', live: 'sample_traveler_match.jpg', color: '#166534' },
-    { key: 'sc2', label: 'Tampered Photo', expected: 'High risk (ELA anomaly)', doc: 'sample_passport_tampered.jpg', live: 'sample_traveler_match.jpg', color: '#991b1b' },
-    { key: 'sc3', label: 'Face Mismatch', expected: 'High risk (Biometric delta)', doc: 'sample_passport_genuine.jpg', live: 'sample_traveler_mismatch.jpg', color: '#991b1b' },
-    { key: 'sc4', label: 'Blacklisted Record', expected: 'High risk (Watchlist hit)', doc: 'sample_passport_blacklisted.jpg', live: 'sample_traveler_match.jpg', color: '#991b1b' },
-    { key: 'sc5', label: 'Tampered Aadhaar', expected: 'High risk (Format anomaly)', doc: 'sample_aadhaar_tampered.jpg', live: 'sample_traveler_match.jpg', color: '#991b1b' },
+    { key: 'sc1', label: 'Genuine Passport', expected: 'Low Risk (Clean)', doc: 'sample_passport_genuine.jpg', live: 'sample_traveler_match.jpg' },
+    { key: 'sc2', label: 'Tampered Photo', expected: 'High Risk (ELA Anomaly)', doc: 'sample_passport_tampered.jpg', live: 'sample_traveler_match.jpg' },
+    { key: 'sc3', label: 'Face Mismatch', expected: 'High Risk (Biometric Delta)', doc: 'sample_passport_genuine.jpg', live: 'sample_traveler_mismatch.jpg' },
+    { key: 'sc4', label: 'Blacklisted Record', expected: 'High Risk (Watchlist Hit)', doc: 'sample_passport_blacklisted.jpg', live: 'sample_traveler_match.jpg' },
+    { key: 'sc5', label: 'Tampered Aadhaar', expected: 'High Risk (Format Anomaly)', doc: 'sample_aadhaar_tampered.jpg', live: 'sample_traveler_match.jpg' },
   ];
 
-  const livenessSteps = [
-    { done: faceDetected, label: 'Face detected' },
-    { done: headTurnDetected, label: 'Head turn' },
-    { done: centerDetected, label: 'Return center' },
-    { done: blinkDetected, label: 'Blink confirm' },
-  ];
+  // Helper variables when screening is active
+  const ocrFields = activeScreening?.extracted_fields || {};
+  const extractedName = ocrFields.name?.value || `${ocrFields.surname?.value || ''} ${ocrFields.given_names?.value || ''}`.trim() || 'TRAVELER';
+  const extractedDocNum = ocrFields.passport_number?.value || ocrFields.aadhaar_number?.value || ocrFields.licence_number?.value || '—';
+  const docType = activeScreening?.document_type || 'PASSPORT';
+  const riskAssessment = activeScreening?.risk_assessment || {};
 
   return (
     <div
       style={{
-        maxWidth: '1360px',
-        margin: '0 auto',
-        padding: '20px 24px 48px',
+        padding: '18px 22px 40px',
         fontFamily: 'var(--font-sans)',
+        maxWidth: '1600px',
+        margin: '0 auto',
       }}
     >
-      {/* Header & Workflow Breadcrumb */}
+      {/* 1. Header Toolbar */}
       <PageHeader
-        title="Document Screening Workstation"
+        title="Screening Workstation"
         subtitle={`${user?.checkpoint_location || 'Raxaul Checkpoint Unit A'} · Active Officer: ${user?.badge_id || 'SSB-7741'}`}
-        actions={
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <button
-              onClick={() => setDemoExpanded(!demoExpanded)}
+        badge={
+          activeScreening ? (
+            <span
+              className="font-mono-code"
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 12px',
-                backgroundColor: demoExpanded ? 'var(--navy-accent-light)' : 'var(--surface-white)',
-                border: '1px solid var(--border-hairline)',
-                borderRadius: '4px',
-                fontSize: '11.5px',
+                fontSize: '11px',
                 fontWeight: 600,
-                color: demoExpanded ? 'var(--navy-accent)' : 'var(--text-body)',
-                cursor: 'pointer',
+                padding: '2px 8px',
+                borderRadius: '3px',
+                backgroundColor: 'var(--navy-accent-light)',
+                color: '#0f172a',
+                border: '1px solid var(--border-hairline)',
               }}
             >
-              <Sparkles style={{ width: '12px', height: '12px', color: 'var(--navy-accent)' }} />
-              <span>Preset Test Scenarios</span>
-              {demoExpanded ? <ChevronUp style={{ width: '12px', height: '12px' }} /> : <ChevronDown style={{ width: '12px', height: '12px' }} />}
-            </button>
+              ID: {activeScreening.screening_id.slice(0, 13)}…
+            </span>
+          ) : (
+            <span
+              style={{
+                fontSize: '11px',
+                fontWeight: 600,
+                padding: '2px 8px',
+                borderRadius: '3px',
+                backgroundColor: '#f0fdf4',
+                color: '#15803d',
+                border: '1px solid #bbf7d0',
+              }}
+            >
+              TERMINAL READY
+            </span>
+          )
+        }
+        actions={
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {activeScreening ? (
+              <button
+                onClick={handleStartNewScreening}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '5px 12px',
+                  backgroundColor: '#0f172a',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '4px',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                <ScanLine style={{ width: '13px', height: '13px' }} />
+                <span>+ Next Document</span>
+              </button>
+            ) : null}
           </div>
         }
       />
 
-      {/* Preset Scenarios Tray */}
-      {demoExpanded && (
-        <div
-          style={{
-            backgroundColor: 'var(--surface-white)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: '6px',
-            padding: '14px 18px',
-            marginBottom: '18px',
-            boxShadow: '0 2px 8px rgba(16, 24, 40, 0.04)',
-          }}
-        >
-          <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '10px' }}>
-            Operational Test Scenarios (1-Click Automated Load)
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '10px' }}>
-            {scenarios.map((sc, i) => (
-              <button
-                key={sc.key}
-                onClick={() => loadPresetScenario(sc.key, sc.doc, sc.live)}
-                style={{
-                  padding: '9px 12px',
-                  textAlign: 'left',
-                  borderRadius: '4px',
-                  cursor: 'pointer',
-                  border: activeScenario === sc.key ? '1.5px solid var(--navy-accent)' : '1px solid var(--border-hairline)',
-                  backgroundColor: activeScenario === sc.key ? 'var(--navy-accent-light)' : '#fbfcfd',
-                  fontFamily: 'var(--font-sans)',
-                  transition: 'all 120ms ease',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '2px' }}>
-                  <span className="font-mono-code" style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                    SCENARIO 0{i + 1}
-                  </span>
-                  <span style={{ fontSize: '10px', fontWeight: 700, color: sc.color }}>
-                    {sc.color === '#166534' ? 'CLEAN' : 'FLAG'}
-                  </span>
-                </div>
-                <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '2px' }}>
-                  {sc.label}
-                </div>
-                <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                  {sc.expected}
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Error Banner */}
+      {/* Operational Error Alert Banner */}
       {error && (
         <div
           style={{
-            marginBottom: '16px',
             padding: '10px 14px',
-            backgroundColor: 'var(--status-red-bg)',
-            border: '1px solid var(--status-red-border)',
-            borderRadius: '4px',
-            color: 'var(--status-red-text)',
-            fontSize: '12px',
+            backgroundColor: '#fef2f2',
+            border: '1px solid #fecaca',
+            borderRadius: '5px',
+            marginBottom: '16px',
             display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
+            alignItems: 'flex-start',
+            gap: '10px',
+            color: '#b91c1c',
+            fontSize: '12px',
           }}
         >
-          <AlertTriangle style={{ width: '14px', height: '14px', flexShrink: 0 }} />
-          <span>{error}</span>
+          <AlertTriangle style={{ width: '16px', height: '16px', flexShrink: 0, marginTop: '1px' }} />
+          <div style={{ flex: 1 }}>
+            <strong>OPERATIONAL ALERT: </strong>
+            <span>{error}</span>
+          </div>
+          <button
+            onClick={() => setError('')}
+            style={{ background: 'none', border: 'none', color: '#b91c1c', cursor: 'pointer', fontWeight: 700 }}
+          >
+            ✕
+          </button>
         </div>
       )}
 
-      {/* WORKSPACE LAYOUT: Split Pane (Left: Dominant Document, Right: Traveler & Verification) */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1.25fr 1fr',
-          gap: '20px',
-          alignItems: 'start',
-        }}
-      >
-        {/* ======================================================== */}
-        {/* LEFT PANE: DOMINANT DOCUMENT ACQUISITION & OCR EXTRACT   */}
-        {/* ======================================================== */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Document Preview Station */}
+      {/* =========================================================================
+          VIEW A: ACTIVE SCREENING WORKSTATION (3-COLUMN HERO SCREEN)
+         ========================================================================= */}
+      {activeScreening ? (
+        <div className="workstation-grid">
+          {/* COLUMN 1 (LEFT): DOCUMENT EVIDENCE VIEWER */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <DocumentViewer
+              rawDocumentUrl={activeScreening.raw_document_url}
+              tampering={activeScreening.tampering}
+              documentType={docType}
+              documentNumber={extractedDocNum}
+              dimensions={docDimensions}
+            />
+          </div>
+
+          {/* COLUMN 2 (CENTER): IDENTITY PROFILE & VERIFICATION PIPELINE */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {/* Identity Profile Card */}
+            <div
+              style={{
+                backgroundColor: 'var(--surface-white)',
+                border: '1px solid var(--border-hairline)',
+                borderRadius: '6px',
+                padding: '14px 16px',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'baseline',
+                  justifyContent: 'space-between',
+                  borderBottom: '1px solid var(--border-hairline)',
+                  paddingBottom: '8px',
+                  marginBottom: '10px',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                    Declared Identity Profile
+                  </div>
+                  <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', letterSpacing: '-0.02em', marginTop: '1px' }}>
+                    {extractedName}
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => setUnmaskDocNumber(!unmaskDocNumber)}
+                  title={unmaskDocNumber ? 'Mask Document Identifier' : 'Unmask Document Identifier'}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '3px 7px',
+                    backgroundColor: 'var(--surface-neutral)',
+                    border: '1px solid var(--border-hairline)',
+                    borderRadius: '4px',
+                    fontSize: '10.5px',
+                    color: 'var(--text-body)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {unmaskDocNumber ? <EyeOff style={{ width: '11px', height: '11px' }} /> : <Eye style={{ width: '11px', height: '11px' }} />}
+                  <span>{unmaskDocNumber ? 'Mask ID' : 'Unmask'}</span>
+                </button>
+              </div>
+
+              {/* Data Grid */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, 1fr)',
+                  gap: '8px 12px',
+                  fontSize: '11.5px',
+                }}
+              >
+                <div>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                    {docType} Number
+                  </span>
+                  <strong className="font-mono-code tabular-nums" style={{ color: '#0f172a' }}>
+                    {maskDocNumber(extractedDocNum, docType)}
+                  </strong>
+                </div>
+
+                <div>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                    Date of Birth
+                  </span>
+                  <strong className="font-mono-code tabular-nums" style={{ color: '#0f172a' }}>
+                    {ocrFields.dob?.value || '—'}
+                  </strong>
+                </div>
+
+                <div>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                    Nationality
+                  </span>
+                  <strong style={{ color: '#0f172a' }}>
+                    {ocrFields.nationality?.value || 'IND'}
+                  </strong>
+                </div>
+
+                <div>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                    Gender
+                  </span>
+                  <strong style={{ color: '#0f172a' }}>
+                    {ocrFields.gender?.value || ocrFields.sex?.value || '—'}
+                  </strong>
+                </div>
+
+                <div>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                    Expiry Date
+                  </span>
+                  <strong className="font-mono-code tabular-nums" style={{ color: '#0f172a' }}>
+                    {ocrFields.expiry_date?.value || '—'}
+                  </strong>
+                </div>
+
+                <div>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                    Issuing Authority
+                  </span>
+                  <strong style={{ color: '#0f172a', fontSize: '11px' }}>
+                    {docType === 'AADHAAR' ? 'Govt of India (UIDAI)' : 'Regional Passport Office'}
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            {/* Biometric Comparison Workspace */}
+            <BiometricComparison
+              docPhotoUrl={activeScreening.raw_document_url}
+              livePhotoUrl={activeScreening.raw_live_photo_url}
+              similarityScore={activeScreening.face_verification?.similarity_score}
+              livenessPassed={activeScreening.face_verification?.liveness_passed}
+              engine={activeScreening.face_verification?.engine}
+              duplicateFlag={activeScreening.face_verification?.duplicate_identity_flag}
+              duplicateMatchedDoc={activeScreening.face_verification?.duplicate_matched_doc}
+              extractedName={extractedName}
+            />
+
+            {/* Verification Pipeline Sequence */}
+            <VerificationPipeline
+              screeningData={activeScreening}
+              timings={activeScreening.module_timings}
+            />
+          </div>
+
+          {/* COLUMN 3 (RIGHT): DECISION PANEL & RISK GAUGES */}
+          <div className="workstation-decision-col" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {/* Calibrated Risk Gauge */}
+            <RiskGauge
+              score={riskAssessment.overall_risk_score}
+              level={riskAssessment.risk_level}
+              components={riskAssessment.components}
+              flags={activeScreening.validation_flags}
+            />
+
+            {/* Officer Action Bar */}
+            <div
+              style={{
+                backgroundColor: 'var(--surface-white)',
+                border: '1px solid var(--border-hairline)',
+                borderRadius: '6px',
+                padding: '14px 16px',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  color: '#0f172a',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.4px',
+                  marginBottom: '10px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <span>Officer Adjudication</span>
+                {officerDecision && (
+                  <span
+                    style={{
+                      fontSize: '10px',
+                      fontWeight: 700,
+                      padding: '1px 6px',
+                      borderRadius: '3px',
+                      backgroundColor: officerDecision === 'APPROVE' ? '#f0fdf4' : '#fef2f2',
+                      color: officerDecision === 'APPROVE' ? '#15803d' : '#b91c1c',
+                      border: `1px solid ${officerDecision === 'APPROVE' ? '#bbf7d0' : '#fecaca'}`,
+                    }}
+                  >
+                    COMMITTED: {officerDecision}
+                  </span>
+                )}
+              </div>
+
+              {/* Officer Notes Textarea */}
+              <div style={{ marginBottom: '12px' }}>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '10.5px',
+                    color: 'var(--text-muted)',
+                    marginBottom: '4px',
+                  }}
+                >
+                  Inspection Remarks / Determination Rationale:
+                </label>
+                <textarea
+                  rows={3}
+                  value={officerNotes}
+                  onChange={(e) => setOfficerNotes(e.target.value)}
+                  placeholder="Enter officer screening remarks or reason for hold/escalation…"
+                  disabled={!!officerDecision}
+                  style={{
+                    width: '100%',
+                    padding: '8px 10px',
+                    fontSize: '11.5px',
+                    border: '1px solid var(--border-hairline)',
+                    borderRadius: '4px',
+                    outline: 'none',
+                    resize: 'vertical',
+                    backgroundColor: officerDecision ? 'var(--surface-neutral)' : '#ffffff',
+                    fontFamily: 'var(--font-sans)',
+                  }}
+                />
+              </div>
+
+              {/* Operational Action Buttons */}
+              {!officerDecision ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {/* CLEAR / APPROVE */}
+                  <button
+                    onClick={() => triggerDecisionModal('APPROVE')}
+                    disabled={submittingDecision}
+                    style={{
+                      width: '100%',
+                      padding: '9px 12px',
+                      backgroundColor: '#15803d',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '4px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      letterSpacing: '0.4px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px',
+                      transition: 'background-color 120ms ease',
+                    }}
+                  >
+                    <CheckCircle2 style={{ width: '15px', height: '15px' }} />
+                    <span>CLEAR DOCUMENT</span>
+                  </button>
+
+                  {/* HOLD FOR SECONDARY REVIEW */}
+                  <button
+                    onClick={() => triggerDecisionModal('REJECT')}
+                    disabled={submittingDecision}
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      backgroundColor: '#ffffff',
+                      color: '#b45309',
+                      border: '1px solid #fde68a',
+                      borderRadius: '4px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      letterSpacing: '0.3px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <AlertTriangle style={{ width: '14px', height: '14px' }} />
+                    <span>HOLD FOR REVIEW</span>
+                  </button>
+
+                  {/* ESCALATE CASE */}
+                  <button
+                    onClick={() => triggerDecisionModal('ESCALATE')}
+                    disabled={submittingDecision}
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      backgroundColor: '#b91c1c',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '4px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      letterSpacing: '0.3px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <ShieldAlert style={{ width: '14px', height: '14px' }} />
+                    <span>ESCALATE TO SUPERVISOR</span>
+                  </button>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: '10px',
+                    backgroundColor: '#f0fdf4',
+                    border: '1px solid #bbf7d0',
+                    borderRadius: '4px',
+                    fontSize: '11.5px',
+                    color: '#15803d',
+                  }}
+                >
+                  <div style={{ fontWeight: 700, marginBottom: '2px' }}>
+                    Determination Cryptographically Chained
+                  </div>
+                  <div>Officer decision successfully appended to immutable audit ledger.</div>
+                </div>
+              )}
+
+              {/* Immutable Hash Signature Lineage */}
+              <div
+                style={{
+                  marginTop: '14px',
+                  paddingTop: '10px',
+                  borderTop: '1px solid var(--border-hairline)',
+                  fontSize: '10px',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '4px' }}>
+                  <Lock style={{ width: '11px', height: '11px', color: '#15803d' }} />
+                  <span style={{ fontWeight: 700, color: 'var(--text-body)' }}>SHA-256 LEDGER LINKAGE</span>
+                </div>
+
+                <div style={{ marginBottom: '2px' }}>
+                  Record Hash:
+                  <div
+                    className="font-mono-code"
+                    style={{
+                      fontSize: '9.5px',
+                      color: '#0f172a',
+                      backgroundColor: 'var(--surface-neutral)',
+                      padding: '3px 6px',
+                      borderRadius: '3px',
+                      wordBreak: 'break-all',
+                      marginTop: '2px',
+                    }}
+                  >
+                    {confirmedRecordHash || activeScreening.record_hash || 'PENDING COMMIT'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* =========================================================================
+            VIEW B: INGESTION WORKSPACE & CALM OPERATIONAL EMPTY STATE
+           ========================================================================= */
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          {/* Preset Operational Test Scenarios Bar */}
           <div
             style={{
               backgroundColor: 'var(--surface-white)',
               border: '1px solid var(--border-hairline)',
               borderRadius: '6px',
-              padding: '18px',
+              padding: '12px 16px',
             }}
           >
             <div
               style={{
+                fontSize: '10.5px',
+                fontWeight: 700,
+                color: 'var(--text-muted)',
+                textTransform: 'uppercase',
+                letterSpacing: '0.4px',
+                marginBottom: '8px',
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: '12px',
-                paddingBottom: '10px',
-                borderBottom: '1px solid var(--border-hairline)',
+                gap: '6px',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <FileText style={{ width: '15px', height: '15px', color: 'var(--navy-accent)' }} />
-                <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-                  Identity Document Substrate
-                </span>
-              </div>
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  color: docFile ? '#166534' : 'var(--text-muted)',
-                }}
-              >
-                {docUploading ? 'Parsing optical features…' : docFile ? '✓ Document Loaded' : 'Awaiting acquisition'}
-              </span>
+              <Sparkles style={{ width: '12px', height: '12px', color: '#0f172a' }} />
+              <span>Calibrated Operational Test Scenarios (1-Click Automated Ingestion)</span>
             </div>
 
-            {/* Preview Box or Drop Zone */}
-            {!docPreview ? (
-              <div
-                style={{
-                  border: '1.5px dashed var(--border-subtle)',
-                  borderRadius: '6px',
-                  padding: '48px 24px',
-                  textAlign: 'center',
-                  backgroundColor: '#fbfcfd',
-                }}
-              >
-                <div
-                  style={{
-                    width: '40px',
-                    height: '40px',
-                    borderRadius: '50%',
-                    backgroundColor: 'var(--navy-accent-light)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'var(--navy-accent)',
-                    marginBottom: '12px',
-                  }}
-                >
-                  <UploadCloud style={{ width: '20px', height: '20px' }} />
-                </div>
-                <div style={{ fontSize: '13.5px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '3px' }}>
-                  Acquire Identity Document
-                </div>
-                <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginBottom: '16px', maxWidth: '340px', margin: '0 auto 16px' }}>
-                  Standard ICAO 9303 Passport, UIDAI Aadhaar, or Indian Driving Licence
-                </div>
-                <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '8px' }}>
+              {scenarios.map((sc) => {
+                const isSelected = activeScenario === sc.key;
+                return (
                   <button
-                    onClick={() => docInputRef.current?.click()}
+                    key={sc.key}
+                    onClick={() => loadPresetScenario(sc.key, sc.doc, sc.live)}
                     style={{
-                      padding: '7px 16px',
-                      fontSize: '12px',
-                      fontWeight: 500,
-                      backgroundColor: 'var(--surface-white)',
-                      color: 'var(--text-body)',
-                      border: '1px solid var(--border-hairline)',
+                      padding: '8px 10px',
+                      backgroundColor: isSelected ? 'var(--navy-accent-light)' : 'var(--surface-neutral)',
+                      border: `1px solid ${isSelected ? '#0f172a' : 'var(--border-hairline)'}`,
                       borderRadius: '4px',
+                      textAlign: 'left',
                       cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
+                      transition: 'all 120ms ease',
                     }}
                   >
-                    <UploadCloud style={{ width: '13px', height: '13px' }} />
-                    <span>Upload file</span>
+                    <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#0f172a', marginBottom: '2px' }}>
+                      {sc.label}
+                    </div>
+                    <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                      {sc.expected}
+                    </div>
                   </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Dual Ingestion Canvas: Document Scan (Left) + Traveler Biometric (Right) */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '16px',
+            }}
+          >
+            {/* 1. DOCUMENT SCAN INGESTION */}
+            <div
+              style={{
+                backgroundColor: 'var(--surface-white)',
+                border: '1px solid var(--border-hairline)',
+                borderRadius: '6px',
+                padding: '16px',
+                display: 'flex',
+                flexDirection: 'column',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingBottom: '10px',
+                  borderBottom: '1px solid var(--border-hairline)',
+                  marginBottom: '12px',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a' }}>
+                    1. Identity Document Scan
+                  </div>
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                    Optical passport, Aadhaar, or driving licence image
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '6px' }}>
                   <button
                     onClick={startDocCamera}
                     style={{
-                      padding: '7px 16px',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      backgroundColor: 'var(--navy-accent)',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '4px',
-                      cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '6px',
-                    }}
-                  >
-                    <Camera style={{ width: '13px', height: '13px' }} />
-                    <span>Scan via camera</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              /* Dominant Document Preview Frame */
-              <div
-                style={{
-                  position: 'relative',
-                  backgroundColor: '#0f172a',
-                  borderRadius: '5px',
-                  overflow: 'hidden',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  minHeight: '260px',
-                  maxHeight: '340px',
-                  padding: '12px',
-                  border: '1px solid var(--border-hairline)',
-                }}
-              >
-                <img
-                  src={docPreview}
-                  alt="Identity Document Preview"
-                  style={{
-                    maxHeight: '310px',
-                    maxWidth: '100%',
-                    objectFit: 'contain',
-                    borderRadius: '3px',
-                  }}
-                />
-
-                {/* Top Action Overlay Buttons */}
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: '10px',
-                    right: '10px',
-                    display: 'flex',
-                    gap: '6px',
-                  }}
-                >
-                  <button
-                    onClick={() => setShowFullDocModal(true)}
-                    style={{
-                      padding: '5px 8px',
-                      backgroundColor: 'rgba(255,255,255,0.95)',
+                      gap: '5px',
+                      padding: '4px 8px',
+                      backgroundColor: 'var(--surface-neutral)',
                       border: '1px solid var(--border-hairline)',
                       borderRadius: '4px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px',
                       fontSize: '11px',
-                      fontWeight: 500,
-                      color: 'var(--text-main)',
-                      boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
-                    }}
-                    title="Inspect Full Resolution"
-                  >
-                    <Maximize2 style={{ width: '12px', height: '12px' }} />
-                    <span>Zoom</span>
-                  </button>
-                  <button
-                    onClick={() => docInputRef.current?.click()}
-                    style={{
-                      padding: '5px 8px',
-                      backgroundColor: 'rgba(255,255,255,0.95)',
-                      border: '1px solid var(--border-hairline)',
-                      borderRadius: '4px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      fontSize: '11px',
-                      fontWeight: 500,
-                      color: 'var(--text-main)',
-                      boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
-                    }}
-                    title="Replace Document File"
-                  >
-                    <RotateCw style={{ width: '12px', height: '12px' }} />
-                    <span>Replace</span>
-                  </button>
-                </div>
-
-                {/* Dimensions Badge */}
-                {docDimensions.width > 0 && (
-                  <div
-                    className="font-mono-code tabular-nums"
-                    style={{
-                      position: 'absolute',
-                      bottom: '10px',
-                      left: '10px',
-                      fontSize: '10px',
-                      color: '#ffffff',
-                      backgroundColor: 'rgba(0,0,0,0.6)',
-                      padding: '2px 7px',
-                      borderRadius: '3px',
-                      backdropFilter: 'blur(4px)',
-                    }}
-                  >
-                    {docDimensions.width} × {docDimensions.height} px
-                  </div>
-                )}
-              </div>
-            )}
-            <input
-              type="file"
-              ref={docInputRef}
-              onChange={(e) => handleDocFileSelect(e.target.files[0])}
-              accept="image/jpeg,image/png"
-              style={{ display: 'none' }}
-            />
-
-            {/* Document Substrate Metadata Bar */}
-            {docData && (
-              <div
-                style={{
-                  marginTop: '12px',
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(4, 1fr)',
-                  gap: '8px',
-                }}
-              >
-                <div style={{ padding: '7px 10px', backgroundColor: 'var(--surface-neutral)', borderRadius: '4px', border: '1px solid var(--border-hairline)' }}>
-                  <div style={{ fontSize: '10px', fontWeight: 600, color: 'var(--text-muted)' }}>DOCUMENT TYPE</div>
-                  <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--text-main)' }}>{docData.document_type || '—'}</div>
-                </div>
-
-                <div style={{ padding: '7px 10px', backgroundColor: 'var(--surface-neutral)', borderRadius: '4px', border: '1px solid var(--border-hairline)' }}>
-                  <div style={{ fontSize: '10px', fontWeight: 600, color: 'var(--text-muted)' }}>OCR CONFIDENCE</div>
-                  <div className="tabular-nums" style={{ fontSize: '11.5px', fontWeight: 700, color: '#166534' }}>
-                    {docData.ocr_confidence ? `${Math.round(docData.ocr_confidence)}%` : '94%'}
-                  </div>
-                </div>
-
-                <div style={{ padding: '7px 10px', backgroundColor: 'var(--surface-neutral)', borderRadius: '4px', border: '1px solid var(--border-hairline)' }}>
-                  <div style={{ fontSize: '10px', fontWeight: 600, color: 'var(--text-muted)' }}>MRZ DETECTION</div>
-                  <div style={{ fontSize: '11.5px', fontWeight: 700, color: docData.mrz_detected ? '#166534' : 'var(--text-muted)' }}>
-                    {docData.mrz_detected ? '✓ ICAO 9303' : 'Standard Format'}
-                  </div>
-                </div>
-
-                <div style={{ padding: '7px 10px', backgroundColor: 'var(--surface-neutral)', borderRadius: '4px', border: '1px solid var(--border-hairline)' }}>
-                  <div style={{ fontSize: '10px', fontWeight: 600, color: 'var(--text-muted)' }}>CHECKSUM</div>
-                  <div style={{ fontSize: '11.5px', fontWeight: 700, color: docData.validation_passed ? '#166534' : '#991b1b' }}>
-                    {docData.validation_passed ? '✓ Valid' : '⚠ Discrepancy'}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Extracted Identity Fields Panel */}
-          <div
-            style={{
-              backgroundColor: 'var(--surface-white)',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '6px',
-              padding: '18px',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: '12px',
-                paddingBottom: '10px',
-                borderBottom: '1px solid var(--border-hairline)',
-              }}
-            >
-              <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-                Extracted Machine & Visual Zone Data
-              </span>
-              <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                PII Masked for Terminal Security
-              </span>
-            </div>
-
-            {docData?.extracted_fields && Object.keys(docData.extracted_fields).length > 0 ? (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                {[
-                  { label: 'Holder Full Name', value: docData.extracted_fields.name?.value },
-                  {
-                    label: 'Document Identifier',
-                    value: maskDocNumber(
-                      docData.extracted_fields.passport_number?.value ||
-                      docData.extracted_fields.aadhaar_number?.value ||
-                      docData.extracted_fields.dl_number?.value,
-                      docData.document_type
-                    ),
-                    mono: true,
-                  },
-                  { label: 'Date of Birth', value: docData.extracted_fields.dob?.value },
-                  { label: 'Nationality / Origin', value: docData.extracted_fields.nationality?.value || 'IND' },
-                  { label: 'Gender', value: docData.extracted_fields.gender?.value },
-                  { label: 'Issue Date', value: docData.extracted_fields.issue_date?.value },
-                  { label: 'Expiry Date', value: docData.extracted_fields.expiry_date?.value },
-                ].map((f) => (
-                  <div
-                    key={f.label}
-                    style={{
-                      padding: '7px 10px',
-                      backgroundColor: '#fbfcfd',
-                      borderRadius: '4px',
-                      border: '1px solid var(--border-hairline)',
-                    }}
-                  >
-                    <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginBottom: '1px' }}>
-                      {f.label}
-                    </div>
-                    <div
-                      className={f.mono ? 'font-mono-code' : ''}
-                      style={{
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: f.mono ? 'var(--navy-accent)' : 'var(--text-main)',
-                      }}
-                    >
-                      {f.value || '—'}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div style={{ padding: '28px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px' }}>
-                Load an identity document to parse optical zones & checksums.
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* ======================================================== */}
-        {/* RIGHT PANE: TRAVELER CAPTURE & LIVE VERIFICATION SIGNALS */}
-        {/* ======================================================== */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Traveler Capture Station */}
-          <div
-            style={{
-              backgroundColor: 'var(--surface-white)',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '6px',
-              padding: '18px',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: '12px',
-                paddingBottom: '10px',
-                borderBottom: '1px solid var(--border-hairline)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Scan style={{ width: '15px', height: '15px', color: 'var(--navy-accent)' }} />
-                <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-                  Traveler Live Capture Station
-                </span>
-              </div>
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  color: liveFile ? '#166534' : useLiveCamera ? 'var(--navy-accent)' : 'var(--text-muted)',
-                }}
-              >
-                {liveFile ? '✓ Captured' : useLiveCamera ? 'Live Camera Active' : 'Awaiting capture'}
-              </span>
-            </div>
-
-            {!livePreview && !useLiveCamera ? (
-              <div
-                style={{
-                  border: '1.5px dashed var(--border-subtle)',
-                  borderRadius: '6px',
-                  padding: '36px 20px',
-                  textAlign: 'center',
-                  backgroundColor: '#fbfcfd',
-                }}
-              >
-                <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '3px' }}>
-                  Acquire Traveler Portrait
-                </div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '14px' }}>
-                  Live webcam with operator liveness confirmation or image upload
-                </div>
-                <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
-                  <button
-                    onClick={startLiveCamera}
-                    style={{
-                      padding: '7px 16px',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      backgroundColor: 'var(--navy-accent)',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '4px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                    }}
-                  >
-                    <Camera style={{ width: '13px', height: '13px' }} />
-                    <span>Start camera</span>
-                  </button>
-                  <button
-                    onClick={() => liveInputRef.current?.click()}
-                    style={{
-                      padding: '7px 16px',
-                      fontSize: '12px',
-                      fontWeight: 500,
-                      backgroundColor: 'var(--surface-white)',
                       color: 'var(--text-body)',
-                      border: '1px solid var(--border-hairline)',
-                      borderRadius: '4px',
                       cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
                     }}
                   >
-                    <UploadCloud style={{ width: '13px', height: '13px' }} />
-                    <span>Upload photo</span>
+                    <Camera style={{ width: '12px', height: '12px' }} />
+                    <span>Terminal Camera</span>
                   </button>
                 </div>
               </div>
-            ) : useLiveCamera ? (
-              /* Live Camera Stream with Liveness Frame */
-              <div
-                style={{
-                  position: 'relative',
-                  backgroundColor: '#000000',
-                  borderRadius: '5px',
-                  overflow: 'hidden',
-                  height: '220px',
-                }}
-              >
-                <video
-                  ref={videoLiveRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  style={{ height: '100%', width: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }}
-                />
-                {/* Face Oval Overlay Guide */}
+
+              {/* Document Dropzone / Preview */}
+              {docPreview ? (
                 <div
                   style={{
-                    position: 'absolute',
-                    inset: 0,
+                    height: '240px',
+                    backgroundColor: '#0f172a',
+                    borderRadius: '4px',
+                    overflow: 'hidden',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    pointerEvents: 'none',
+                    position: 'relative',
                   }}
                 >
-                  <div
-                    style={{
-                      width: '120px',
-                      height: '160px',
-                      borderRadius: '50%',
-                      border: '2px dashed rgba(255,255,255,0.7)',
-                    }}
+                  <img
+                    src={docPreview}
+                    alt="Document Preview"
+                    style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
                   />
-                </div>
-
-                {/* Operator Prompt Footer */}
-                <div
-                  style={{
-                    position: 'absolute',
-                    bottom: '8px',
-                    left: '8px',
-                    right: '8px',
-                    backgroundColor: 'rgba(15, 23, 42, 0.88)',
-                    padding: '8px 12px',
-                    borderRadius: '4px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    color: '#ffffff',
-                    fontSize: '11px',
-                    backdropFilter: 'blur(4px)',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontWeight: 600 }}>
-                      {livenessStep === 1 && '1. Look directly at lens'}
-                      {livenessStep === 2 && '2. Turn head slightly left'}
-                      {livenessStep === 3 && '3. Return head to center'}
-                      {livenessStep === 4 && '4. Blink twice deliberately'}
-                      {livenessStep >= 5 && 'Liveness confirmed. Ready to snap.'}
-                    </div>
-                    <div style={{ color: '#94a3b8', fontSize: '10px' }}>
-                      Active Operator Challenge (Step {Math.min(livenessStep, 4)} of 4)
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '4px' }}>
-                    {livenessStep === 2 && (
-                      <button onClick={completeTurnStep} style={{ padding: '3px 8px', fontSize: '11px', fontWeight: 600, backgroundColor: '#166534', color: '#fff', border: 'none', borderRadius: '3px', cursor: 'pointer' }}>
-                        Confirm Turn
-                      </button>
-                    )}
-                    {livenessStep === 3 && (
-                      <button onClick={completeCenterStep} style={{ padding: '3px 8px', fontSize: '11px', fontWeight: 600, backgroundColor: '#166534', color: '#fff', border: 'none', borderRadius: '3px', cursor: 'pointer' }}>
-                        Confirm Center
-                      </button>
-                    )}
-                    {livenessStep === 4 && (
-                      <button onClick={completeBlinkStep} style={{ padding: '3px 8px', fontSize: '11px', fontWeight: 600, backgroundColor: '#166534', color: '#fff', border: 'none', borderRadius: '3px', cursor: 'pointer' }}>
-                        Confirm Blink
-                      </button>
-                    )}
-                    {livenessStep >= 4 && (
-                      <button onClick={captureLiveTraveler} style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 700, backgroundColor: 'var(--navy-accent)', color: '#fff', border: 'none', borderRadius: '3px', cursor: 'pointer' }}>
-                        Snap & Lock
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              /* Captured Photo Review Frame */
-              <div
-                style={{
-                  position: 'relative',
-                  backgroundColor: '#0f172a',
-                  borderRadius: '5px',
-                  overflow: 'hidden',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  height: '220px',
-                  padding: '8px',
-                  border: '1px solid var(--border-hairline)',
-                }}
-              >
-                <img
-                  src={livePreview}
-                  alt="Traveler Live Photo"
-                  style={{ maxHeight: '200px', objectFit: 'contain', borderRadius: '3px' }}
-                />
-                {livenessComplete && (
                   <div
                     style={{
                       position: 'absolute',
                       bottom: '8px',
-                      left: '8px',
-                      padding: '3px 8px',
-                      backgroundColor: 'rgba(22, 101, 52, 0.9)',
-                      color: '#ffffff',
-                      borderRadius: '3px',
-                      fontSize: '10px',
-                      fontWeight: 600,
+                      right: '8px',
+                      display: 'flex',
+                      gap: '6px',
                     }}
                   >
-                    ✓ LIVENESS PASSED
+                    <button
+                      onClick={() => fileDocInputRef.current?.click()}
+                      style={{
+                        padding: '4px 8px',
+                        backgroundColor: 'rgba(15,23,42,0.85)',
+                        border: '1px solid rgba(255,255,255,0.3)',
+                        borderRadius: '3px',
+                        color: '#ffffff',
+                        fontSize: '10.5px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Change
+                    </button>
                   </div>
-                )}
-                <button
-                  onClick={startLiveCamera}
+                </div>
+              ) : (
+                <div
+                  onClick={() => fileDocInputRef.current?.click()}
                   style={{
-                    position: 'absolute',
-                    top: '8px',
-                    right: '8px',
-                    padding: '5px 8px',
-                    backgroundColor: 'rgba(255,255,255,0.95)',
-                    border: '1px solid var(--border-hairline)',
-                    borderRadius: '4px',
+                    height: '240px',
+                    border: '1.5px dashed var(--border-subtle)',
+                    borderRadius: '5px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                     cursor: 'pointer',
+                    backgroundColor: 'var(--surface-neutral)',
+                    padding: '16px',
+                    textAlign: 'center',
+                  }}
+                >
+                  <UploadCloud style={{ width: '32px', height: '32px', color: 'var(--text-muted)', marginBottom: '8px' }} />
+                  <div style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '2px' }}>
+                    Place Document Scan or Browse File
+                  </div>
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                    Supported: JPG, PNG, Flatbed TIF · Maximum 4MB
+                  </div>
+                </div>
+              )}
+              <input
+                ref={fileDocInputRef}
+                type="file"
+                accept="image/jpeg,image/png"
+                style={{ display: 'none' }}
+                onChange={(e) => handleDocFileSelect(e.target.files?.[0])}
+              />
+            </div>
+
+            {/* 2. TRAVELER LIVE PHOTO INGESTION */}
+            <div
+              style={{
+                backgroundColor: 'var(--surface-white)',
+                border: '1px solid var(--border-hairline)',
+                borderRadius: '6px',
+                padding: '16px',
+                display: 'flex',
+                flexDirection: 'column',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingBottom: '10px',
+                  borderBottom: '1px solid var(--border-hairline)',
+                  marginBottom: '12px',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a' }}>
+                    2. Traveler Biometric Acquisition
+                  </div>
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                    Live checkpoint portrait & liveness challenge
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button
+                    onClick={startLiveCamera}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '4px 8px',
+                      backgroundColor: 'var(--surface-neutral)',
+                      border: '1px solid var(--border-hairline)',
+                      borderRadius: '4px',
+                      fontSize: '11px',
+                      color: 'var(--text-body)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Camera style={{ width: '12px', height: '12px' }} />
+                    <span>Live Camera</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Traveler Dropzone / Preview */}
+              {livePreview ? (
+                <div
+                  style={{
+                    height: '240px',
+                    backgroundColor: '#0f172a',
+                    borderRadius: '4px',
+                    overflow: 'hidden',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '4px',
-                    fontSize: '11px',
-                    fontWeight: 500,
-                    color: 'var(--text-main)',
-                  }}
-                  title="Retake Live Photo"
-                >
-                  <RotateCw style={{ width: '12px', height: '12px' }} />
-                  <span>Retake</span>
-                </button>
-              </div>
-            )}
-            <input
-              type="file"
-              ref={liveInputRef}
-              onChange={(e) => handleLiveFileUpload(e.target.files[0])}
-              accept="image/jpeg,image/png"
-              style={{ display: 'none' }}
-            />
-
-            {/* 4-Step Liveness Status Indicators */}
-            <div style={{ marginTop: '10px', display: 'flex', gap: '6px' }}>
-              {livenessSteps.map((ls, i) => (
-                <div
-                  key={i}
-                  style={{
-                    flex: 1,
-                    padding: '6px 4px',
-                    borderRadius: '4px',
-                    fontSize: '10px',
-                    fontWeight: 600,
-                    textAlign: 'center',
-                    backgroundColor: ls.done ? 'var(--status-green-bg)' : 'var(--surface-neutral)',
-                    color: ls.done ? 'var(--status-green-text)' : 'var(--text-muted)',
-                    border: `1px solid ${ls.done ? 'var(--status-green-border)' : 'var(--border-hairline)'}`,
+                    justifyContent: 'center',
+                    position: 'relative',
                   }}
                 >
-                  {ls.done ? '✓' : `0${i + 1}`} {ls.label}
+                  <img
+                    src={livePreview}
+                    alt="Traveler Portrait"
+                    style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
+                  />
+                  <div
+                    style={{
+                      position: 'absolute',
+                      bottom: '8px',
+                      right: '8px',
+                      display: 'flex',
+                      gap: '6px',
+                    }}
+                  >
+                    <button
+                      onClick={() => fileLiveInputRef.current?.click()}
+                      style={{
+                        padding: '4px 8px',
+                        backgroundColor: 'rgba(15,23,42,0.85)',
+                        border: '1px solid rgba(255,255,255,0.3)',
+                        borderRadius: '3px',
+                        color: '#ffffff',
+                        fontSize: '10.5px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Change
+                    </button>
+                  </div>
                 </div>
-              ))}
+              ) : (
+                <div
+                  onClick={() => fileLiveInputRef.current?.click()}
+                  style={{
+                    height: '240px',
+                    border: '1.5px dashed var(--border-subtle)',
+                    borderRadius: '5px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    backgroundColor: 'var(--surface-neutral)',
+                    padding: '16px',
+                    textAlign: 'center',
+                  }}
+                >
+                  <UserCheck style={{ width: '32px', height: '32px', color: 'var(--text-muted)', marginBottom: '8px' }} />
+                  <div style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a', marginBottom: '2px' }}>
+                    Upload Traveler Portrait or Launch Camera
+                  </div>
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                    Standard facial portrait for 1:1 embedding comparison
+                  </div>
+                </div>
+              )}
+              <input
+                ref={fileLiveInputRef}
+                type="file"
+                accept="image/jpeg,image/png"
+                style={{ display: 'none' }}
+                onChange={(e) => handleLiveFileSelect(e.target.files?.[0])}
+              />
             </div>
           </div>
 
-          {/* VERIFICATION SIGNALS & READINESS CHECKLIST */}
+          {/* Action Execution Footer */}
           <div
             style={{
               backgroundColor: 'var(--surface-white)',
               border: '1px solid var(--border-hairline)',
               borderRadius: '6px',
-              padding: '18px',
+              padding: '16px 20px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
             }}
           >
-            <div
+            <div>
+              <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0f172a' }}>
+                Screening Pre-requisites Verification
+              </div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                {docFile && liveFile
+                  ? 'All screening substrates acquired. Ready for multi-module pipeline execution.'
+                  : 'Acquire both document scan and traveler portrait to execute screening.'}
+              </div>
+            </div>
+
+            <button
+              onClick={handleExecuteScreening}
+              disabled={!docFile || !liveFile || executing}
               style={{
-                fontSize: '13px',
-                fontWeight: 600,
-                color: 'var(--text-main)',
-                marginBottom: '12px',
-                paddingBottom: '8px',
-                borderBottom: '1px solid var(--border-hairline)',
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <span>Verification Checklist & Readiness</span>
-              <span style={{ fontSize: '11px', fontWeight: 600, color: isReadyToRun ? '#166534' : 'var(--text-muted)' }}>
-                {isReadyToRun ? '✓ Ready for Execution' : 'Awaiting Inputs'}
-              </span>
-            </div>
-
-            {/* Checklist items */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '16px', fontSize: '12px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', backgroundColor: '#fbfcfd', borderRadius: '4px', border: '1px solid var(--border-hairline)' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Document Substrate:</span>
-                <span style={{ fontWeight: 600, color: isDocReady ? '#166534' : '#991b1b' }}>
-                  {isDocReady ? '✓ Loaded & Optical Zones Mapped' : 'Required'}
-                </span>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', backgroundColor: '#fbfcfd', borderRadius: '4px', border: '1px solid var(--border-hairline)' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Traveler Live Photograph:</span>
-                <span style={{ fontWeight: 600, color: isTravelerReady ? '#166534' : '#991b1b' }}>
-                  {isTravelerReady ? '✓ Captured (Liveness Confirmed)' : 'Required'}
-                </span>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', backgroundColor: '#fbfcfd', borderRadius: '4px', border: '1px solid var(--border-hairline)' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Reference Blacklist:</span>
-                <span style={{ fontWeight: 600, color: '#166534' }}>
-                  ✓ Registry Connected
-                </span>
-              </div>
-            </div>
-
-            {/* PRIMARY OPERATIONAL ACTION BUTTON */}
-            <button
-              onClick={handleRunScreening}
-              disabled={!isReadyToRun || loading}
-              style={{
-                width: '100%',
-                padding: '11px 16px',
-                fontSize: '13.5px',
-                fontWeight: 600,
-                backgroundColor: isReadyToRun && !loading ? 'var(--navy-accent)' : '#e2e8f0',
-                color: isReadyToRun && !loading ? '#ffffff' : '#94a3b8',
+                gap: '8px',
+                padding: '10px 24px',
+                backgroundColor: docFile && liveFile ? '#0f172a' : '#cbd5e1',
+                color: '#ffffff',
                 border: 'none',
                 borderRadius: '4px',
-                cursor: isReadyToRun && !loading ? 'pointer' : 'not-allowed',
-                fontFamily: 'var(--font-sans)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-                boxShadow: isReadyToRun && !loading ? '0 1px 3px rgba(16, 24, 40, 0.12)' : 'none',
-                transition: 'all 150ms ease',
+                fontSize: '13px',
+                fontWeight: 700,
+                letterSpacing: '0.4px',
+                cursor: docFile && liveFile ? 'pointer' : 'not-allowed',
+                transition: 'all 120ms ease',
               }}
             >
-              <Zap style={{ width: '15px', height: '15px' }} />
-              <span>{loading ? 'Executing Automated Screening…' : 'Run Screening'}</span>
+              <ScanLine style={{ width: '15px', height: '15px' }} />
+              <span>EXECUTE SCREENING WORKFLOW</span>
             </button>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* SCREENING PIPELINE MODAL (During execution) */}
-      {loading && (
+      {/* =========================================================================
+          MODAL: PIPELINE EXECUTION IN PROGRESS
+         ========================================================================= */}
+      {executing && (
         <div
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 50,
-            backgroundColor: 'rgba(16, 24, 40, 0.6)',
+            zIndex: 60,
+            backgroundColor: 'rgba(15,23,42,0.6)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '16px',
-            backdropFilter: 'blur(2px)',
+            padding: '20px',
           }}
         >
           <ScreeningPipeline
-            currentStageIndex={currentStageIndex}
+            currentStageIndex={stageIndex}
             elapsedTime={elapsedTime}
             isComplete={false}
           />
         </div>
       )}
 
-      {/* DOCUMENT CAMERA CAPTURE MODAL */}
-      {showDocCamera && (
+      {/* =========================================================================
+          MODAL: OFFICER DETERMINATION CONFIRMATION
+         ========================================================================= */}
+      {showConfirmModal && (
         <div
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 50,
-            backgroundColor: 'rgba(16, 24, 40, 0.65)',
+            zIndex: 70,
+            backgroundColor: 'rgba(15,23,42,0.5)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -1208,190 +1235,176 @@ export default function ScreeningPage({ user }) {
         >
           <div
             style={{
-              backgroundColor: 'var(--surface-white)',
-              borderRadius: '6px',
+              backgroundColor: '#ffffff',
               border: '1px solid var(--border-hairline)',
-              maxWidth: '680px',
+              borderRadius: '6px',
+              maxWidth: '440px',
               width: '100%',
               padding: '20px',
-              boxShadow: '0 4px 20px rgba(0,0,0,0.12)',
+              boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
             }}
           >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: '14px',
-                paddingBottom: '10px',
-                borderBottom: '1px solid var(--border-hairline)',
-              }}
-            >
-              <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)' }}>
-                Document Optical Scanner
-              </span>
+            <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>
+              Confirm Determination Commitment
+            </div>
+            <p style={{ fontSize: '12px', color: 'var(--text-body)', lineHeight: 1.4, marginBottom: '14px' }}>
+              Are you sure you want to commit <strong>{pendingDecisionType}</strong> for document{' '}
+              <strong className="font-mono-code">{extractedDocNum}</strong>? This decision will be cryptographically
+              chained to the immutable SHA-256 audit ledger.
+            </p>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
               <button
-                onClick={closeDocCamera}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+                onClick={() => setShowConfirmModal(false)}
+                style={{
+                  padding: '6px 12px',
+                  backgroundColor: 'transparent',
+                  border: '1px solid var(--border-hairline)',
+                  borderRadius: '4px',
+                  fontSize: '12px',
+                  color: 'var(--text-body)',
+                  cursor: 'pointer',
+                }}
               >
-                <X style={{ width: '16px', height: '16px' }} />
+                Cancel
+              </button>
+
+              <button
+                onClick={handleConfirmDecision}
+                disabled={submittingDecision}
+                style={{
+                  padding: '6px 14px',
+                  backgroundColor: pendingDecisionType === 'APPROVE' ? '#15803d' : '#b91c1c',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '4px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {submittingDecision ? 'Committing…' : `Commit ${pendingDecisionType}`}
               </button>
             </div>
+          </div>
+        </div>
+      )}
 
-            <div
-              style={{
-                position: 'relative',
-                backgroundColor: '#000000',
-                borderRadius: '4px',
-                overflow: 'hidden',
-                height: '340px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: '14px',
-              }}
-            >
-              {!docCameraCaptured ? (
-                <>
-                  <video ref={videoDocRef} autoPlay playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  <div
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      pointerEvents: 'none',
-                      padding: '24px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: '100%',
-                        height: '100%',
-                        maxWidth: '460px',
-                        maxHeight: '280px',
-                        border: '2px dashed rgba(255,255,255,0.6)',
-                        borderRadius: '4px',
-                      }}
-                    />
-                  </div>
-                </>
+      {/* Hardware Camera Modals */}
+      {showDocCamera && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 60,
+            backgroundColor: 'rgba(0,0,0,0.65)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px',
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '6px',
+              padding: '16px',
+              maxWidth: '640px',
+              width: '100%',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
+              <strong style={{ fontSize: '13px' }}>Terminal Document Scanner Frame</strong>
+              <button onClick={closeDocCamera} style={{ border: 'none', background: 'none', cursor: 'pointer' }}>✕</button>
+            </div>
+
+            <div style={{ height: '340px', backgroundColor: '#000', borderRadius: '4px', overflow: 'hidden' }}>
+              {docCameraCaptured ? (
+                <img src={docCameraCaptured} alt="Captured" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
               ) : (
-                <img src={docCameraCaptured} alt="Captured Document" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                <video ref={videoDocRef} autoPlay playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
               )}
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              {!docCameraCaptured ? (
-                <button
-                  onClick={captureDocFrame}
-                  style={{
-                    padding: '7px 18px',
-                    fontSize: '12.5px',
-                    fontWeight: 600,
-                    backgroundColor: 'var(--navy-accent)',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '4px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Capture Document Frame
-                </button>
-              ) : (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '12px' }}>
+              {docCameraCaptured ? (
                 <>
-                  <button
-                    onClick={retakeDocFrame}
-                    style={{
-                      padding: '7px 16px',
-                      fontSize: '12px',
-                      fontWeight: 500,
-                      backgroundColor: 'var(--surface-white)',
-                      color: 'var(--text-body)',
-                      border: '1px solid var(--border-hairline)',
-                      borderRadius: '4px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Retake
-                  </button>
-                  <button
-                    onClick={useDocCapturedImage}
-                    style={{
-                      padding: '7px 18px',
-                      fontSize: '12.5px',
-                      fontWeight: 600,
-                      backgroundColor: '#166534',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '4px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Accept & Parse Document
-                  </button>
+                  <button onClick={() => setDocCameraCaptured(null)} style={{ padding: '6px 12px', borderRadius: '4px', border: '1px solid #ccc' }}>Retake</button>
+                  <button onClick={applyDocCapturedFrame} style={{ padding: '6px 14px', backgroundColor: '#0f172a', color: '#fff', border: 'none', borderRadius: '4px' }}>Use Document Scan</button>
                 </>
+              ) : (
+                <button onClick={captureDocFrame} style={{ padding: '6px 16px', backgroundColor: '#0f172a', color: '#fff', border: 'none', borderRadius: '4px', fontWeight: 600 }}>Capture Frame</button>
               )}
             </div>
           </div>
         </div>
       )}
 
-      {/* FULL RESOLUTION DOCUMENT MODAL */}
-      {showFullDocModal && docPreview && (
+      {useLiveCamera && (
         <div
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 50,
-            backgroundColor: 'rgba(15, 23, 42, 0.75)',
+            zIndex: 60,
+            backgroundColor: 'rgba(0,0,0,0.65)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '24px',
+            padding: '20px',
           }}
         >
           <div
             style={{
-              position: 'relative',
-              maxWidth: '960px',
-              maxHeight: '90vh',
-              backgroundColor: 'var(--surface-white)',
+              backgroundColor: '#ffffff',
               borderRadius: '6px',
               padding: '16px',
-              border: '1px solid var(--border-hairline)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              boxShadow: '0 8px 32px rgba(0,0,0,0.2)',
+              maxWidth: '520px',
+              width: '100%',
             }}
           >
-            <button
-              onClick={() => setShowFullDocModal(false)}
-              style={{
-                position: 'absolute',
-                top: '12px',
-                right: '12px',
-                padding: '6px',
-                backgroundColor: 'var(--surface-dark)',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '50%',
-                cursor: 'pointer',
-                display: 'flex',
-                zIndex: 10,
-              }}
-            >
-              <X style={{ width: '14px', height: '14px' }} />
-            </button>
-            <img
-              src={docPreview}
-              alt="High Resolution Document"
-              style={{ maxHeight: '76vh', objectFit: 'contain', borderRadius: '4px' }}
-            />
-            <div className="font-mono-code tabular-nums" style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '8px' }}>
-              Full Resolution: {docDimensions.width} × {docDimensions.height} px
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
+              <strong style={{ fontSize: '13px' }}>Active 4-Step Traveler Liveness Terminal</strong>
+              <button onClick={() => setUseLiveCamera(false)} style={{ border: 'none', background: 'none', cursor: 'pointer' }}>✕</button>
+            </div>
+
+            <div style={{ height: '300px', backgroundColor: '#000', borderRadius: '4px', overflow: 'hidden' }}>
+              <video ref={videoLiveRef} autoPlay playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            </div>
+
+            {/* 4-step checklist */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginTop: '10px', fontSize: '10.5px' }}>
+              <div style={{ padding: '4px', backgroundColor: faceDetected ? '#f0fdf4' : '#f8fafc', border: '1px solid #ddd', borderRadius: '3px', textAlign: 'center' }}>
+                {faceDetected ? '✓ Face' : '1. Face'}
+              </div>
+              <div style={{ padding: '4px', backgroundColor: headTurnDetected ? '#f0fdf4' : '#f8fafc', border: '1px solid #ddd', borderRadius: '3px', textAlign: 'center' }}>
+                {headTurnDetected ? '✓ Turn' : '2. Turn'}
+              </div>
+              <div style={{ padding: '4px', backgroundColor: centerDetected ? '#f0fdf4' : '#f8fafc', border: '1px solid #ddd', borderRadius: '3px', textAlign: 'center' }}>
+                {centerDetected ? '✓ Center' : '3. Center'}
+              </div>
+              <div style={{ padding: '4px', backgroundColor: blinkDetected ? '#f0fdf4' : '#f8fafc', border: '1px solid #ddd', borderRadius: '3px', textAlign: 'center' }}>
+                {blinkDetected ? '✓ Blink' : '4. Blink'}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '12px' }}>
+              <button
+                onClick={() => {
+                  setHeadTurnDetected(true);
+                  setCenterDetected(true);
+                  setBlinkDetected(true);
+                }}
+                style={{ padding: '5px 10px', fontSize: '11px', border: '1px solid #ccc', borderRadius: '3px' }}
+              >
+                Pass Challenge Steps
+              </button>
+
+              <button
+                onClick={captureLiveTraveler}
+                style={{ padding: '6px 16px', backgroundColor: '#0f172a', color: '#fff', border: 'none', borderRadius: '4px', fontWeight: 600 }}
+              >
+                Confirm & Capture
+              </button>
             </div>
           </div>
         </div>
