@@ -73,9 +73,14 @@ def health_check():
 # Production Single-Container Web Service (Frontend SPA + Backend API)
 FRONTEND_DIST = Path(os.getenv("FRONTEND_DIST_DIR", "/app/frontend_dist"))
 if not FRONTEND_DIST.exists() or not (FRONTEND_DIST / "index.html").exists():
-    local_dist = Path(__file__).resolve().parent.parent.parent.parent / "frontend" / "dist"
-    if local_dist.exists() and (local_dist / "index.html").exists():
-        FRONTEND_DIST = local_dist
+    for candidate in [
+        Path(__file__).resolve().parent.parent.parent / "frontend" / "dist",
+        Path(__file__).resolve().parent.parent.parent.parent / "frontend" / "dist",
+        Path(__file__).resolve().parent.parent / "frontend" / "dist",
+    ]:
+        if candidate.exists() and (candidate / "index.html").exists():
+            FRONTEND_DIST = candidate
+            break
 
 if FRONTEND_DIST.exists() and (FRONTEND_DIST / "index.html").exists():
     assets_dir = FRONTEND_DIST / "assets"

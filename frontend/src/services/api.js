@@ -151,3 +151,24 @@ export const exportAuditLogsCsv = async (params = {}) => {
   link.remove();
   window.URL.revokeObjectURL(url);
 };
+
+export const getBlacklistDocuments = async (params = {}) => {
+  const response = await api.get('/reference/blacklist', { params });
+  return response.data;
+};
+
+export const addBlacklistDocument = async (payload) => {
+  const response = await api.post('/reference/blacklist', payload);
+  return response.data;
+};
+
+export const createOfficer = async (payload) => {
+  const response = await api.post('/officers', payload);
+  return response.data;
+};
+
+export const createCheckpoint = async (payload) => {
+  const response = await api.post('/checkpoints', payload);
+  return response.data;
+};
+
