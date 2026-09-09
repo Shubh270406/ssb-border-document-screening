@@ -1,15 +1,16 @@
 import axios from 'axios';
 
 // Dynamically resolve API URL:
-// 1. Vite environment variable VITE_API_BASE_URL (for cloud deployment, e.g. Render)
-// 2. Localhost fallback (when accessing locally or running dev server)
-// 3. Relative path /api/v1 (when behind reverse proxy like Nginx)
+// 1. Explicit Vite environment variable VITE_API_BASE_URL (if provided)
+// 2. Local Vite standalone dev server (default port 5173 -> backend at :8000)
+// 3. Same-origin relative path /api/v1 (production container on Vercel or unified single port)
 const getApiBaseUrl = () => {
   if (import.meta.env.VITE_API_BASE_URL) {
     const base = import.meta.env.VITE_API_BASE_URL.replace(/\/+$/, '');
     return base.endsWith('/api/v1') ? base : `${base}/api/v1`;
   }
-  if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+  // Only connect to localhost:8000 if explicitly running Vite standalone dev server (port 5173)
+  if (typeof window !== 'undefined' && window.location.port === '5173') {
     return 'http://localhost:8000/api/v1';
   }
   return '/api/v1';
@@ -22,7 +23,8 @@ export const getBackendOrigin = () => {
   if (import.meta.env.VITE_API_BASE_URL) {
     return import.meta.env.VITE_API_BASE_URL.replace(/\/api\/v1\/?$/, '').replace(/\/+$/, '');
   }
-  if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+  // Only connect to localhost:8000 if explicitly running Vite standalone dev server (port 5173)
+  if (typeof window !== 'undefined' && window.location.port === '5173') {
     return 'http://localhost:8000';
   }
   return '';

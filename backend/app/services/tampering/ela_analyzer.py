@@ -37,9 +37,14 @@ class ELAAnalyzer:
         ela_pil = ImageChops.difference(orig_pil, recompressed_pil)
 
         # Extrema scaling & enhancement
-        extrema = ela_pil.getextrema()
-        max_diff = max([ex[1] for ex in extrema]) if extrema else 1
-        scale = 255.0 / max(max_diff, 1)
+        extrema: Any = ela_pil.getextrema()
+        max_diff = 1.0
+        if extrema:
+            if isinstance(extrema[0], (tuple, list)):
+                max_diff = float(max(ex[1] for ex in extrema))
+            elif isinstance(extrema, (tuple, list)) and len(extrema) >= 2:
+                max_diff = float(extrema[1])
+        scale = 255.0 / max(max_diff, 1.0)
 
         ela_enhanced = ImageEnhance.Brightness(ela_pil).enhance(scale * 0.7)
         ela_np = np.array(ela_enhanced)

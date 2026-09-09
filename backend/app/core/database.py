@@ -9,6 +9,15 @@ if db_url.startswith("postgres://"):
 
 # Database Engine Configuration
 if "sqlite" in db_url:
+    # Ensure parent directory for SQLite database file exists
+    db_path_str = db_url.replace("sqlite:///", "").split("?")[0]
+    if db_path_str and db_path_str != ":memory:":
+        from pathlib import Path
+        try:
+            Path(db_path_str).parent.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+
     engine = create_engine(
         db_url,
         connect_args={"check_same_thread": False},
@@ -17,10 +26,18 @@ if "sqlite" in db_url:
     @event.listens_for(engine, "connect")
     def set_sqlite_pragma(dbapi_connection, connection_record):
         cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA journal_mode=WAL")
-        cursor.execute("PRAGMA synchronous=NORMAL")
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.close()
+        try:
+            cursor.execute("PRAGMA journal_mode=WAL")
+        except Exception:
+            try:
+                cursor.execute("PRAGMA journal_mode=DELETE")
+            except Exception:
+                pass
+        try:
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute("PRAGMA foreign_keys=ON")
+        finally:
+            cursor.close()
 else:
     # PostgreSQL / Enterprise Multi-Workstation Pool
     engine = create_engine(

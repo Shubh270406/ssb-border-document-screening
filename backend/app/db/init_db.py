@@ -17,6 +17,7 @@ from app.db.models import (
 )
 from app.core.security import get_password_hash
 from app.core.audit_chain import compute_record_hash, GENESIS_HASH
+from app.core.config import RUNTIME_DB_PATH, TEMPLATE_DB_PATH, RUNTIME_DATA_DIR
 
 SYNTHETIC_CHECKPOINTS = [
     {
@@ -178,6 +179,22 @@ def _migrate_existing_tables():
 
 
 def init_db():
+    # Fast template copy for ephemeral/serverless container runtime (e.g. Vercel)
+    # Copies pre-seeded template DB from image to /tmp in <10ms to eliminate cold start delay
+    if "sqlite" in str(engine.url) and TEMPLATE_DB_PATH.exists():
+        try:
+            is_same = False
+            try:
+                is_same = RUNTIME_DB_PATH.resolve() == TEMPLATE_DB_PATH.resolve()
+            except Exception:
+                is_same = str(RUNTIME_DB_PATH) == str(TEMPLATE_DB_PATH)
+            if not is_same and (not RUNTIME_DB_PATH.exists() or RUNTIME_DB_PATH.stat().st_size == 0):
+                RUNTIME_DATA_DIR.mkdir(parents=True, exist_ok=True)
+                import shutil
+                shutil.copy2(TEMPLATE_DB_PATH, RUNTIME_DB_PATH)
+        except Exception:
+            pass
+
     Base.metadata.create_all(bind=engine)
     _migrate_existing_tables()
     db = SessionLocal()

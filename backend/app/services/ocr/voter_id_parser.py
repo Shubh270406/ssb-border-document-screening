@@ -1,5 +1,5 @@
 import re
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 import numpy as np
 from app.services.ocr.base_parser import BaseDocumentParser
 from app.services.validation.format_rules import validate_voter_id_number, validate_date_logic
@@ -38,7 +38,7 @@ class VoterIDParser(BaseDocumentParser):
         image_np: np.ndarray,
         text_lines: List[str],
         raw_text: str,
-        meta_data: Dict[str, Any] = None
+        meta_data: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
         if meta_data and meta_data.get("document_type") == "VOTER_ID":
             return {
@@ -95,7 +95,7 @@ class VoterIDParser(BaseDocumentParser):
 
         return fields
 
-    def validate(self, extracted_fields: Dict[str, Any], raw_lines: List[str] = None) -> List[Dict[str, Any]]:
+    def validate(self, extracted_fields: Dict[str, Any], raw_lines: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         flags = []
         raw_voter = extracted_fields.get("voter_id_number", {}).get("value")
 
@@ -112,6 +112,6 @@ class VoterIDParser(BaseDocumentParser):
 
         dob_val = extracted_fields.get("dob", {}).get("value")
         if dob_val and dob_val != "NOT_DETECTED":
-            flags.extend(validate_date_logic(dob_str=dob_val))
+            flags.extend(validate_date_logic(dob_str=str(dob_val)))
 
         return flags

@@ -180,7 +180,7 @@ def test_10_unsupported_reserved_document_type():
     try:
         disabled_types = db.query(DocumentType).filter(DocumentType.enabled == False).all()
         assert len(disabled_types) >= 2
-        print(f"\n[Matrix #10] Reserved Doc Types: {len(disabled_types)} document types correctly held in reserved state ({', '.join(d.code for d in disabled_types)}).")
+        print(f"\n[Matrix #10] Reserved Doc Types: {len(disabled_types)} document types correctly held in reserved state ({', '.join(str(d.code) for d in disabled_types)}).")
     finally:
         db.close()
 

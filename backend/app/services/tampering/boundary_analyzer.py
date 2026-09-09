@@ -40,7 +40,7 @@ class PhotoBoundaryAnalyzer:
             py = max(0, fy - int(fh * 0.25))
             pw = min(w - px, int(fw * 1.5))
             ph = min(h - py, int(fh * 1.5))
-            doc_photo_box = [int(px), int(py), int(pw), int(ph)]
+            doc_photo_box = [px, py, pw, ph]
             confidence = 0.85
         else:
             # Check for rectangular portrait photograph contours
@@ -53,7 +53,7 @@ class PhotoBoundaryAnalyzer:
                 area = cw * ch
                 # Expected passport photo size relative to document
                 if 0.03 * (w * h) < area < 0.35 * (w * h) and 1.1 <= aspect <= 1.7:
-                    detected_box = [int(cx), int(cy), int(cw), int(ch)]
+                    detected_box = [cx, cy, cw, ch]
                     confidence = 0.70
                     break
             

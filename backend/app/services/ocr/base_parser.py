@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 import numpy as np
 
 class BaseDocumentParser(ABC):
@@ -25,7 +25,7 @@ class BaseDocumentParser(ABC):
         image_np: np.ndarray,
         text_lines: List[str],
         raw_text: str,
-        meta_data: Dict[str, Any] = None
+        meta_data: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
         """
         Extracts structured fields from preprocessed image and OCR text.
@@ -34,7 +34,7 @@ class BaseDocumentParser(ABC):
         pass
 
     @abstractmethod
-    def validate(self, extracted_fields: Dict[str, Any], raw_lines: List[str] = None) -> List[Dict[str, Any]]:
+    def validate(self, extracted_fields: Dict[str, Any], raw_lines: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         """
         Executes document-specific checksum, layout, and logical validation rules.
         Returns list of structured validation flag dictionaries.

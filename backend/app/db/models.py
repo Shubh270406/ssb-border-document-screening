@@ -1,8 +1,13 @@
 import uuid
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Any
 from sqlalchemy import Column, String, Float, Integer, Boolean, Text, JSON, LargeBinary, DateTime, ForeignKey
 from sqlalchemy.orm import relationship
 from app.core.database import Base
+
+if TYPE_CHECKING:
+    Column: Any = Any
+    relationship: Any = Any
 
 def generate_uuid():
     return str(uuid.uuid4())

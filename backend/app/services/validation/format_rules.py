@@ -1,5 +1,6 @@
 import re
 from datetime import datetime
+from typing import Optional, List, Dict, Any
 
 # Standard Verhoeff algorithm multiplication table based on dihedral group D5
 _verhoeff_d = [
@@ -69,7 +70,7 @@ def validate_voter_id_number(voter_id_num: str) -> bool:
     clean_voter = re.sub(r"[\s\-]", "", voter_id_num.strip().upper())
     return bool(re.match(r"^[A-Z]{3}[0-9]{7}$", clean_voter))
 
-def parse_date(date_str: str) -> datetime | None:
+def parse_date(date_str: Optional[str]) -> Optional[datetime]:
     """Attempts to parse common date formats (YYYY-MM-DD, DD/MM/YYYY, YYMMDD)."""
     if not date_str or date_str == "NOT_DETECTED":
         return None
@@ -82,7 +83,7 @@ def parse_date(date_str: str) -> datetime | None:
             continue
     return None
 
-def validate_date_logic(dob_str: str = None, issue_str: str = None, expiry_str: str = None) -> list:
+def validate_date_logic(dob_str: Optional[str] = None, issue_str: Optional[str] = None, expiry_str: Optional[str] = None) -> List[Dict[str, Any]]:
     """Runs logical sanity checks on dates (expiry > issue, DOB implies plausible age)."""
     flags = []
     dob = parse_date(dob_str)

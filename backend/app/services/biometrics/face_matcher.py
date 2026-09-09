@@ -38,7 +38,8 @@ class ArcFaceONNXAdapter:
             input_tensor = ((rgb.astype(np.float32) / 127.5) - 1.0).transpose(2, 0, 1)[np.newaxis, :]
             input_name = self.session.get_inputs()[0].name
             output_name = self.session.get_outputs()[0].name
-            emb = self.session.run([output_name], {input_name: input_tensor})[0][0]
+            outputs: Any = self.session.run([output_name], {input_name: input_tensor})
+            emb = outputs[0][0]
             norm = np.linalg.norm(emb)
             return (emb / norm).astype(np.float32) if norm > 0 else emb.astype(np.float32)
         except Exception:
@@ -58,13 +59,13 @@ class OpenCVGradient512DFallback:
             gray = cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY) if len(resized.shape) == 3 else resized
             
             # 256 normalized luminance components
-            v1 = cv2.normalize(gray.astype(np.float32), None, 0, 1, cv2.NORM_MINMAX).flatten()
+            v1 = cv2.normalize(gray.astype(np.float32), np.zeros_like(gray, dtype=np.float32), 0, 1, cv2.NORM_MINMAX).flatten()
             
             # 256 gradient orientation components
             sx = cv2.Sobel(gray, cv2.CV_32F, 1, 0)
             sy = cv2.Sobel(gray, cv2.CV_32F, 0, 1)
             mag = cv2.magnitude(sx, sy)
-            v2 = cv2.normalize(mag, None, 0, 1, cv2.NORM_MINMAX).flatten()
+            v2 = cv2.normalize(mag, np.zeros_like(mag, dtype=np.float32), 0, 1, cv2.NORM_MINMAX).flatten()
             
             combined = np.concatenate([v1, v2]).astype(np.float32)
             norm = np.linalg.norm(combined)
@@ -207,12 +208,15 @@ class FaceMatcherService:
         try:
             records = db.query(TravelerBiometric).all()
             for rec in records:
-                if rec.document_number != current_doc_num:
-                    stored_emb = np.frombuffer(rec.face_embedding, dtype=np.float32)
-                    if len(stored_emb) == len(current_emb):
-                        sim = self.calculate_cosine_similarity(current_emb, stored_emb)
-                        if sim >= DUPLICATE_FACE_THRESHOLD:
-                            return True, rec.document_number
+                rec_doc = str(getattr(rec, "document_number", ""))
+                if rec_doc != str(current_doc_num or ""):
+                    emb_bytes = getattr(rec, "face_embedding", None)
+                    if emb_bytes is not None:
+                        stored_emb = np.frombuffer(bytes(emb_bytes), dtype=np.float32)
+                        if len(stored_emb) == len(current_emb):
+                            sim = self.calculate_cosine_similarity(current_emb, stored_emb)
+                            if sim >= DUPLICATE_FACE_THRESHOLD:
+                                return True, rec_doc
         except Exception:
             pass
 

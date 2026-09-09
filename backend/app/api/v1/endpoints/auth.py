@@ -11,7 +11,7 @@ router = APIRouter()
 @router.post("/login", response_model=TokenResponse)
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     officer = db.query(Officer).filter(Officer.badge_id == payload.badge_id.strip()).first()
-    if not officer or not verify_password(payload.password, officer.password_hash):
+    if not officer or not verify_password(payload.password, str(officer.password_hash)):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid Badge ID or Password. Please try again."
@@ -24,25 +24,25 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         )
 
     # Update last login timestamp
-    officer.last_login = datetime.now(timezone.utc)
+    setattr(officer, "last_login", datetime.now(timezone.utc))
     db.commit()
     db.refresh(officer)
 
     # Resolve Checkpoint Location Name
-    cp_loc = officer.checkpoint_location
+    cp_loc: str | None = str(officer.checkpoint_location) if officer.checkpoint_location else None
     if officer.checkpoint_id:
         cp = db.query(Checkpoint).filter(Checkpoint.id == officer.checkpoint_id).first()
         if cp:
-            cp_loc = cp.name
+            cp_loc = str(cp.name)
 
     user_resp = UserResponse(
-        id=officer.id,
-        badge_id=officer.badge_id,
-        full_name=officer.full_name,
-        role=officer.role,
-        checkpoint_id=officer.checkpoint_id,
+        id=str(officer.id),
+        badge_id=str(officer.badge_id),
+        full_name=str(officer.full_name),
+        role=str(officer.role),
+        checkpoint_id=str(officer.checkpoint_id) if officer.checkpoint_id else None,
         checkpoint_location=cp_loc or "Raxaul Checkpoint (Indo-Nepal)",
-        status=officer.status
+        status=str(officer.status) if officer.status else "ACTIVE"
     )
 
     return TokenResponse(

@@ -9,7 +9,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Body, status
 from sqlalchemy.orm import Session
-from app.core.config import UPLOAD_DIR, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, PIPELINE_VERSION
+from app.core.config import UPLOAD_DIR, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, PIPELINE_VERSION, SAMPLE_DOCUMENTS_DIR
 from app.core.database import get_db
 from app.db.models import ScreeningLog, TravelerBiometric, Checkpoint, ForensicReport
 from app.core.audit_chain import compute_record_hash, GENESIS_HASH
@@ -90,10 +90,13 @@ async def scan_document(
     doc_path, doc_bytes = _validate_and_save_upload(document_file, doc_prefix)
 
     # Link sample sidecar calibration metadata if uploaded from sample suite
-    sample_dir = os.path.join(os.path.dirname(UPLOAD_DIR), "sample_documents")
     orig_base = os.path.basename(orig_doc_name)
-    sidecar_src = os.path.join(sample_dir, orig_base + ".meta.json")
-    if os.path.exists(sidecar_src):
+    sidecar_src = SAMPLE_DOCUMENTS_DIR / f"{orig_base}.meta.json"
+    if not sidecar_src.exists():
+        fallback_dir = Path(os.path.dirname(UPLOAD_DIR)) / "sample_documents"
+        sidecar_src = fallback_dir / f"{orig_base}.meta.json"
+
+    if sidecar_src.exists():
         try:
             with open(sidecar_src, "r") as fs, open(doc_path + ".meta.json", "w") as fd:
                 fd.write(fs.read())

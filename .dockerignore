@@ -1,0 +1,30 @@
+venv/
+.venv/
+env/
+.git/
+.gitignore
+.pytest_cache/
+.vscode/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# Frontend builds and dependencies
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# Runtime generated test files (keep template db and sample_documents)
+backend/data/uploads/*
+!backend/data/uploads/.gitkeep
+backend/data/heatmaps/*
+!backend/data/heatmaps/.gitkeep
+backend/data/*.db-shm
+backend/data/*.db-wal
+
+# OS metadata
+.DS_Store
+Thumbs.db

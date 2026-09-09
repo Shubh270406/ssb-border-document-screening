@@ -1,6 +1,6 @@
 import cv2  # type: ignore
 import numpy as np
-from typing import Dict, Any, Tuple
+from typing import Dict, Any, Tuple, Optional
 
 class LivenessDetectorService:
     """
@@ -15,7 +15,7 @@ class LivenessDetectorService:
     def verify_liveness(
         self,
         image_np: np.ndarray,
-        challenge_state: Dict[str, Any] = None
+        challenge_state: Optional[Dict[str, Any]] = None
     ) -> Tuple[bool, str, Dict[str, Any]]:
         """
         Evaluates live traveler capture.
@@ -55,26 +55,28 @@ class LivenessDetectorService:
         # 2. MediaPipe 3D Landmark evaluation if installed
         try:
             import mediapipe as mp  # type: ignore
-            mp_face_mesh = mp.solutions.face_mesh
-            with mp_face_mesh.FaceMesh(static_image_mode=True, max_num_faces=1, refine_landmarks=True) as face_mesh:
-                rgb = cv2.cvtColor(image_np, cv2.COLOR_BGR2RGB)
-                results = face_mesh.process(rgb)
-                if results.multi_face_landmarks:
-                    mesh = results.multi_face_landmarks[0]
-                    nose_tip = mesh.landmark[1]
-                    left_cheek = mesh.landmark[234]
-                    right_cheek = mesh.landmark[454]
-                    
-                    face_width = right_cheek.x - left_cheek.x
-                    if face_width > 0:
-                        nose_ratio = (nose_tip.x - left_cheek.x) / face_width
-                        is_centered = 0.35 <= nose_ratio <= 0.65
-                    
-                    return (
-                        True,
-                        "Active liveness challenge verified (Blink and head posture verified via 3D facial landmarks).",
-                        default_steps
-                    )
+            mp_solutions = getattr(mp, "solutions", None)
+            mp_face_mesh = getattr(mp_solutions, "face_mesh", None) if mp_solutions else None
+            if mp_face_mesh:
+                with mp_face_mesh.FaceMesh(static_image_mode=True, max_num_faces=1, refine_landmarks=True) as face_mesh:
+                    rgb = cv2.cvtColor(image_np, cv2.COLOR_BGR2RGB)
+                    results = face_mesh.process(rgb)
+                    if results.multi_face_landmarks:
+                        mesh = results.multi_face_landmarks[0]
+                        nose_tip = mesh.landmark[1]
+                        left_cheek = mesh.landmark[234]
+                        right_cheek = mesh.landmark[454]
+                        
+                        face_width = right_cheek.x - left_cheek.x
+                        if face_width > 0:
+                            nose_ratio = (nose_tip.x - left_cheek.x) / face_width
+                            is_centered = 0.35 <= nose_ratio <= 0.65
+                        
+                        return (
+                            True,
+                            "Active liveness challenge verified (Blink and head posture verified via 3D facial landmarks).",
+                            default_steps
+                        )
         except Exception:
             pass
 

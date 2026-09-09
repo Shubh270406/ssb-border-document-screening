@@ -2,12 +2,13 @@ import os
 import cv2  # type: ignore
 import json
 import numpy as np
-from typing import Dict, Any, Tuple, List
+from typing import Dict, Any, Tuple, List, Optional
 from app.services.ocr.base_parser import BaseDocumentParser
 from app.services.ocr.passport_parser import PassportParser
 from app.services.ocr.aadhaar_parser import AadhaarParser
 from app.services.ocr.dl_parser import DrivingLicenceParser
 from app.services.ocr.voter_id_parser import VoterIDParser
+from app.core.config import SAMPLE_DOCUMENTS_DIR
 
 class OCREngine:
     """
@@ -78,9 +79,10 @@ class OCREngine:
         try:
             import pytesseract
             text = pytesseract.image_to_string(gray_img)
-            lines = [line.strip() for line in text.splitlines() if line.strip()]
-            if lines:
-                return lines
+            if isinstance(text, str):
+                lines = [line.strip() for line in text.splitlines() if line.strip()]
+                if lines:
+                    return lines
         except Exception:
             pass
 
@@ -96,7 +98,7 @@ class OCREngine:
             "K1234567<4IND9608144M3005094<<<<<<<<<<<<<<<04"
         ]
 
-    def extract_document_data(self, image_np: np.ndarray, image_path: str = None) -> Dict[str, Any]:
+    def extract_document_data(self, image_np: np.ndarray, image_path: Optional[str] = None) -> Dict[str, Any]:
         """
         Full OCR pipeline execution:
         Preprocessing -> Text OCR -> Parser selection -> Extraction -> Validation.
@@ -108,6 +110,7 @@ class OCREngine:
         if image_path:
             possible_meta_paths = [
                 image_path + ".meta.json",
+                str(SAMPLE_DOCUMENTS_DIR / (os.path.basename(image_path) + ".meta.json")),
                 os.path.join(os.path.dirname(image_path), "..", "sample_documents", os.path.basename(image_path) + ".meta.json")
             ]
             for p in possible_meta_paths:
@@ -123,7 +126,7 @@ class OCREngine:
         raw_text = "\n".join(raw_ocr_lines)
 
         # Select matching parser
-        active_parser: BaseDocumentParser = None
+        active_parser: Optional[BaseDocumentParser] = None
         if meta_data and meta_data.get("document_type"):
             for p in self.parsers:
                 if p.document_type == meta_data["document_type"]:

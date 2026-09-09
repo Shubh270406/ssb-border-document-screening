@@ -5,7 +5,7 @@ from app.db.models import BlacklistedDocument, ReferenceDocument, TravelerBiomet
 from app.core.config import DUPLICATE_FACE_THRESHOLD
 from app.services.validation.format_rules import parse_date
 
-def check_blacklist(db: Session, document_number: str, document_type: str = None) -> list[dict]:
+def check_blacklist(db: Session, document_number: str, document_type: str | None = None) -> list[dict]:
     """
     Queries local reference database to check if document number matches
     a synthetic watchlist, stolen report, cancelled, or suspicious document entry.
@@ -24,14 +24,17 @@ def check_blacklist(db: Session, document_number: str, document_type: str = None
     ).all()
 
     for r_match in ref_matches:
-        if r_match.status in ["BLACKLISTED", "REVOKED", "SUSPICIOUS"]:
-            msg = f"Reference database match: Document #{r_match.document_number} flagged ({r_match.status}). Notice: {r_match.reason or 'Active lookout notice'}"
+        match_status = str(getattr(r_match, "status", "") or "")
+        match_doc_num = str(getattr(r_match, "document_number", "") or "")
+        match_reason = str(getattr(r_match, "reason", "") or "")
+        if match_status in ["BLACKLISTED", "REVOKED", "SUSPICIOUS"]:
+            msg = f"Reference database match: Document #{match_doc_num} flagged ({match_status}). Notice: {match_reason or 'Active lookout notice'}"
             if msg not in seen_reasons:
                 seen_reasons.add(msg)
                 flags.append({
-                    "code": "BLACKLIST_MATCH" if r_match.status != "SUSPICIOUS" else "SUSPICIOUS_DOCUMENT_ALERT",
+                    "code": "BLACKLIST_MATCH" if match_status != "SUSPICIOUS" else "SUSPICIOUS_DOCUMENT_ALERT",
                     "message": msg,
-                    "severity": "CRITICAL" if r_match.status == "BLACKLISTED" else "HIGH",
+                    "severity": "CRITICAL" if match_status == "BLACKLISTED" else "HIGH",
                     "source": "Reference"
                 })
 
@@ -41,7 +44,9 @@ def check_blacklist(db: Session, document_number: str, document_type: str = None
     ).all()
 
     for match in black_matches:
-        msg = f"Reference database match: Document #{match.document_number} matches local synthetic watchlist. Notice: {match.reason}"
+        black_doc_num = str(getattr(match, "document_number", "") or "")
+        black_reason = str(getattr(match, "reason", "") or "")
+        msg = f"Reference database match: Document #{black_doc_num} matches local synthetic watchlist. Notice: {black_reason}"
         if msg not in seen_reasons:
             seen_reasons.add(msg)
             flags.append({
@@ -75,7 +80,7 @@ def check_duplicate_identity(
     db: Session,
     current_embedding: np.ndarray,
     current_doc_num: str,
-    threshold: float = None
+    threshold: float | None = None
 ) -> tuple[bool, str | None]:
     """
     Compares current facial feature embedding against locally stored traveler biometrics.
@@ -89,16 +94,18 @@ def check_duplicate_identity(
 
     records = db.query(TravelerBiometric).all()
     for rec in records:
-        clean_rec = str(rec.document_number).strip().replace(" ", "").replace("-", "")
+        clean_rec = str(getattr(rec, "document_number", "")).strip().replace(" ", "").replace("-", "")
         if clean_rec != clean_curr:
-            stored_emb = np.frombuffer(rec.face_embedding, dtype=np.float32)
-            if len(stored_emb) == len(current_embedding):
-                dot_prod = float(np.dot(current_embedding, stored_emb))
-                norm1 = float(np.linalg.norm(current_embedding))
-                norm2 = float(np.linalg.norm(stored_emb))
-                if norm1 > 0 and norm2 > 0:
-                    sim = ((dot_prod / (norm1 * norm2)) + 1.0) / 2.0 * 100.0
-                    if sim >= thresh:
-                        return True, rec.document_number
+            rec_emb = getattr(rec, "face_embedding", None)
+            if rec_emb is not None:
+                stored_emb = np.frombuffer(bytes(rec_emb), dtype=np.float32)
+                if len(stored_emb) == len(current_embedding):
+                    dot_prod = float(np.dot(current_embedding, stored_emb))
+                    norm1 = float(np.linalg.norm(current_embedding))
+                    norm2 = float(np.linalg.norm(stored_emb))
+                    if norm1 > 0 and norm2 > 0:
+                        sim = ((dot_prod / (norm1 * norm2)) + 1.0) / 2.0 * 100.0
+                        if sim >= thresh:
+                            return True, clean_rec
 
     return False, None

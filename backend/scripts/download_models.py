@@ -72,6 +72,7 @@ def check_and_setup_models():
         except Exception as e:
             print(f"  [!] Network download failed: {e}. Checking system OpenCV defaults...")
             import cv2  # type: ignore
+            import cv2.data  # type: ignore
             if hasattr(cv2, 'data') and hasattr(cv2.data, 'haarcascades'):
                 print("  [OK] System OpenCV default cascade available.")
 

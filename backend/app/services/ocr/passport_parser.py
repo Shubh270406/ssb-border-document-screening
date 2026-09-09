@@ -1,5 +1,5 @@
 import re
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 import numpy as np
 from app.services.ocr.base_parser import BaseDocumentParser
 from app.services.validation.mrz_validator import parse_and_validate_mrz, cross_check_mrz_vs_printed
@@ -26,7 +26,7 @@ class PassportParser(BaseDocumentParser):
         image_np: np.ndarray,
         text_lines: List[str],
         raw_text: str,
-        meta_data: Dict[str, Any] = None
+        meta_data: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
         # Handle sidecar metadata if available (for calibrated synthetic samples)
         if meta_data and meta_data.get("document_type") == "PASSPORT":
@@ -85,7 +85,7 @@ class PassportParser(BaseDocumentParser):
 
         return fields
 
-    def validate(self, extracted_fields: Dict[str, Any], raw_lines: List[str] = None) -> List[Dict[str, Any]]:
+    def validate(self, extracted_fields: Dict[str, Any], raw_lines: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         flags = []
         pass_num = extracted_fields.get("passport_number", {}).get("value")
         if pass_num and pass_num != "NOT_DETECTED" and not validate_passport_number(pass_num):
@@ -118,9 +118,9 @@ class PassportParser(BaseDocumentParser):
         issue_val = extracted_fields.get("issue_date", {}).get("value")
         expiry_val = extracted_fields.get("expiry_date", {}).get("value")
         date_flags = validate_date_logic(
-            dob_str=dob_val if dob_val != "NOT_DETECTED" else None,
-            issue_str=issue_val if issue_val != "NOT_DETECTED" else None,
-            expiry_str=expiry_val if expiry_val != "NOT_DETECTED" else None
+            dob_str=str(dob_val) if dob_val and dob_val != "NOT_DETECTED" else None,
+            issue_str=str(issue_val) if issue_val and issue_val != "NOT_DETECTED" else None,
+            expiry_str=str(expiry_val) if expiry_val and expiry_val != "NOT_DETECTED" else None
         )
         flags.extend(date_flags)
 

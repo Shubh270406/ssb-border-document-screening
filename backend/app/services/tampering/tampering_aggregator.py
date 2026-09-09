@@ -2,7 +2,7 @@ import os
 import cv2  # type: ignore
 import uuid
 import numpy as np
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 from app.core.config import HEATMAP_DIR
 from app.services.tampering.ela_analyzer import ELAAnalyzer
 from app.services.tampering.exif_analyzer import EXIFAnalyzer
@@ -26,16 +26,19 @@ class TamperingAggregator:
         self.boundary_analyzer = PhotoBoundaryAnalyzer()
         self.jpeg_analyzer = JPEGArtifactAnalyzer()
 
-    def analyze(self, image_np: np.ndarray = None, image_path: str = "") -> Dict[str, Any]:
+    def analyze(self, image_np: Optional[np.ndarray] = None, image_path: str = "") -> Dict[str, Any]:
         if image_path:
-            return self.analyze_document_tampering(image_path)
+            return self.analyze_document_tampering(image_path, image_np=image_np)
         elif image_np is not None:
-            # Save temporary file or run directly
             return self.analyze_document_tampering_np(image_np)
         return self.analyze_document_tampering("")
 
-    def analyze_document_tampering(self, image_path: str) -> Dict[str, Any]:
-        image_np = cv2.imread(image_path)
+    def analyze_document_tampering_np(self, image_np: np.ndarray) -> Dict[str, Any]:
+        return self.analyze_document_tampering("", image_np=image_np)
+
+    def analyze_document_tampering(self, image_path: str, image_np: Optional[np.ndarray] = None) -> Dict[str, Any]:
+        if image_np is None and image_path:
+            image_np = cv2.imread(image_path)
         if image_np is None:
             return {
                 "ela_score": 0.0,

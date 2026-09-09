@@ -72,6 +72,10 @@ export default function ScreeningPage({ user }) {
 
   const handleDocFileSelect = async (file) => {
     if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      setError(`Selected document (${(file.size / (1024 * 1024)).toFixed(1)}MB) exceeds maximum allowable size of 4MB for border screening.`);
+      return;
+    }
     setDocFile(file);
     const previewUrl = URL.createObjectURL(file);
     setDocPreview(previewUrl);
@@ -172,6 +176,10 @@ export default function ScreeningPage({ user }) {
 
   const handleLiveFileUpload = (file) => {
     if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      setError(`Selected live photo (${(file.size / (1024 * 1024)).toFixed(1)}MB) exceeds maximum allowable size of 4MB for border screening.`);
+      return;
+    }
     setLiveFile(file); setLivePreview(URL.createObjectURL(file));
     setFaceDetected(true); setHeadTurnDetected(true); setCenterDetected(true);
     setBlinkDetected(true); setLivenessComplete(true); setLivenessStep(5);
@@ -180,12 +188,10 @@ export default function ScreeningPage({ user }) {
   const fetchSampleImage = async (filename) => {
     const origin = getBackendOrigin();
     const urls = [
-      origin ? `${origin}/static/uploads/${filename}` : null,
       origin ? `${origin}/static/sample_documents/${filename}` : null,
-      `/static/uploads/${filename}`,
+      origin ? `${origin}/static/uploads/${filename}` : null,
       `/static/sample_documents/${filename}`,
-      `http://localhost:8000/static/uploads/${filename}`,
-      `http://localhost:8000/static/sample_documents/${filename}`
+      `/static/uploads/${filename}`,
     ].filter(Boolean);
     for (const url of urls) {
       try {

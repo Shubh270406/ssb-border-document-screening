@@ -20,16 +20,18 @@ class EXIFAnalyzer:
 
         try:
             pil_img = Image.open(image_path)
-            exif_data = pil_img._getexif()
+            getexif_fn = getattr(pil_img, "_getexif", None) or getattr(pil_img, "getexif", None)
+            exif_data = getexif_fn() if callable(getexif_fn) else None
 
-            if not exif_data:
+            if not exif_data or not hasattr(exif_data, "items"):
                 exif_flags.append("Limited metadata available (Normal for scanned documents or direct camera capture).")
                 score = 0.0
                 confidence = 0.60
                 metadata["exif_present"] = False
                 return 0.0, confidence, exif_flags, metadata
 
-            exif = {ExifTags.TAGS.get(k, k): v for k, v in exif_data.items() if k in ExifTags.TAGS}
+            exif_items = getattr(exif_data, "items")()
+            exif = {ExifTags.TAGS.get(k, k): v for k, v in exif_items if k in ExifTags.TAGS}
             metadata["exif_present"] = True
 
             # Check Software Tag

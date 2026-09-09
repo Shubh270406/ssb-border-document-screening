@@ -1,5 +1,5 @@
 import re
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 import numpy as np
 from app.services.ocr.base_parser import BaseDocumentParser
 from app.services.validation.format_rules import validate_dl_number, validate_date_logic
@@ -25,7 +25,7 @@ class DrivingLicenceParser(BaseDocumentParser):
         image_np: np.ndarray,
         text_lines: List[str],
         raw_text: str,
-        meta_data: Dict[str, Any] = None
+        meta_data: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
         if meta_data and meta_data.get("document_type") == "DRIVING_LICENCE":
             return {
@@ -61,7 +61,7 @@ class DrivingLicenceParser(BaseDocumentParser):
 
         return fields
 
-    def validate(self, extracted_fields: Dict[str, Any], raw_lines: List[str] = None) -> List[Dict[str, Any]]:
+    def validate(self, extracted_fields: Dict[str, Any], raw_lines: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         flags = []
         dl_num = extracted_fields.get("dl_number", {}).get("value")
 
@@ -79,9 +79,9 @@ class DrivingLicenceParser(BaseDocumentParser):
         exp_val = extracted_fields.get("expiry_date", {}).get("value")
 
         flags.extend(validate_date_logic(
-            dob_str=dob_val if dob_val != "NOT_DETECTED" else None,
-            issue_str=issue_val if issue_val != "NOT_DETECTED" else None,
-            expiry_str=exp_val if exp_val != "NOT_DETECTED" else None
+            dob_str=str(dob_val) if dob_val and dob_val != "NOT_DETECTED" else None,
+            issue_str=str(issue_val) if issue_val and issue_val != "NOT_DETECTED" else None,
+            expiry_str=str(exp_val) if exp_val and exp_val != "NOT_DETECTED" else None
         ))
 
         return flags
