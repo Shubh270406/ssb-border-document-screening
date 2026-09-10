@@ -4,9 +4,11 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, Query, HTTPException, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.db.models import BlacklistedDocument
+from app.db.models import BlacklistedDocument, Officer
+from app.api.deps import get_current_user, require_roles
 
 router = APIRouter()
+blacklist_admin_guard = require_roles(["ADMIN", "SUPERVISOR"])
 
 class BlacklistCreateRequest(BaseModel):
     document_type: str  # 'PASSPORT', 'AADHAAR', 'DRIVING_LICENCE'
@@ -30,6 +32,7 @@ def get_blacklisted_documents(
     doc_type: Optional[str] = Query(None),
     query: Optional[str] = Query(None),
     limit: int = 50,
+    current_user: Officer = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     q = db.query(BlacklistedDocument)
@@ -46,6 +49,7 @@ def get_blacklisted_documents(
 @router.post("/blacklist", response_model=BlacklistResponse, status_code=status.HTTP_201_CREATED)
 def add_blacklisted_document(
     req: BlacklistCreateRequest,
+    current_user: Officer = Depends(blacklist_admin_guard),
     db: Session = Depends(get_db)
 ):
     clean_num = req.document_number.strip().replace(" ", "").replace("-", "")

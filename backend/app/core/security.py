@@ -1,17 +1,74 @@
 import hashlib
 import re
-from typing import Optional, Any
+import uuid
+from datetime import datetime, timezone, timedelta
+from typing import Optional, Any, Dict
+from jose import jwt, JWTError  # type: ignore
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError, VerificationError, InvalidHashError
+from app.core import config
+
+# Argon2id password hasher with RFC 9106 recommended parameters
+_password_hasher = PasswordHasher(
+    time_cost=3,
+    memory_cost=65536,
+    parallelism=4,
+    hash_len=32
+)
+
+def create_access_token(data: Dict[str, Any], expires_delta: Optional[timedelta] = None, jti: Optional[str] = None) -> str:
+    """Creates a cryptographically signed HS256 JWT access token with unique JTI and expiration."""
+    to_encode = data.copy()
+    now = datetime.now(timezone.utc)
+    if expires_delta:
+        expire = now + expires_delta
+    else:
+        expire = now + timedelta(minutes=config.ACCESS_TOKEN_EXPIRE_MINUTES)
+    
+    token_jti = jti or str(uuid.uuid4())
+    to_encode.update({
+        "exp": expire,
+        "iat": now,
+        "jti": token_jti
+    })
+    return jwt.encode(to_encode, config.SECRET_KEY, algorithm=config.ALGORITHM)
+
+def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
+    """Decodes and validates an HS256 JWT access token. Enforces exact algorithm whitelist."""
+    try:
+        payload = jwt.decode(token, config.SECRET_KEY, algorithms=[config.ALGORITHM])
+        return payload
+    except (JWTError, Exception):
+        return None
+
 
 def get_password_hash(password: str) -> str:
-    """Generates SHA-256 salted password hash."""
-    salt = "ssb_sih2026_salt_"
-    return hashlib.sha256((salt + password).encode('utf-8')).hexdigest()
+    """Generates an adaptive Argon2id password hash."""
+    return _password_hasher.hash(password)
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Verifies plain password against stored hash."""
-    if plain_password == hashed_password:
-        return True
-    return get_password_hash(plain_password) == hashed_password
+    """
+    Verifies plain password against stored hash.
+    Supports Argon2id natively, with safe legacy SHA-256 fallback migration.
+    """
+    if not plain_password or not hashed_password:
+        return False
+    
+    # 1. Primary: Argon2id verification
+    if hashed_password.startswith("$argon2"):
+        try:
+            return _password_hasher.verify(hashed_password, plain_password)
+        except (VerifyMismatchError, VerificationError, InvalidHashError):
+            return False
+    
+    # 2. Legacy Migration: SHA-256 salted fallback
+    salt = "ssb_sih2026_salt_"
+    legacy_hash = hashlib.sha256((salt + plain_password).encode('utf-8')).hexdigest()
+    return legacy_hash == hashed_password
+
+def is_legacy_hash(hashed_password: str) -> bool:
+    """Checks if password hash is in legacy SHA-256 format and needs re-hashing with Argon2id."""
+    return not hashed_password.startswith("$argon2")
 
 def mask_document_number(document_number: Optional[str], document_type: Optional[str] = None) -> str:
     """

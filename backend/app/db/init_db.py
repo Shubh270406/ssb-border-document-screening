@@ -10,12 +10,13 @@ from app.core.database import Base, engine, SessionLocal
 from app.db.models import (
     Checkpoint,
     Officer,
+    AuthSession,
     DocumentType,
     ReferenceDocument,
     BlacklistedDocument,
     ScreeningLog
 )
-from app.core.security import get_password_hash
+from app.core.security import get_password_hash, is_legacy_hash
 from app.core.audit_chain import compute_record_hash, GENESIS_HASH
 from app.core.config import RUNTIME_DB_PATH, TEMPLATE_DB_PATH, RUNTIME_DATA_DIR
 
@@ -59,6 +60,312 @@ SYNTHETIC_CHECKPOINTS = [
         "state": "Bihar",
         "district": "Araria",
         "status": "ACTIVE"
+    },
+    {
+        "code": "CP-SONAULI-01",
+        "name": "Sonauli Border Terminal",
+        "location": "Sonauli Transit Point, Indo-Nepal Border",
+        "state": "Uttar Pradesh",
+        "district": "Maharajganj",
+        "status": "ACTIVE"
+    },
+    {
+        "code": "CP-BANBASA-01",
+        "name": "Banbasa Transit Checkpoint",
+        "location": "Banbasa Barrage Station, Indo-Nepal Border",
+        "state": "Uttarakhand",
+        "district": "Champawat",
+        "status": "ACTIVE"
+    },
+    {
+        "code": "CP-HILI-01",
+        "name": "Hili Land Customs Post",
+        "location": "Hili Crossing Station, Indo-Bangladesh Border",
+        "state": "West Bengal",
+        "district": "Dakshin Dinajpur",
+        "status": "ACTIVE"
+    },
+    {
+        "code": "CP-GHOJADANGA-01",
+        "name": "Ghojadanga Border Station",
+        "location": "Ghojadanga ICP, Indo-Bangladesh Border",
+        "state": "West Bengal",
+        "district": "North 24 Parganas",
+        "status": "ACTIVE"
+    },
+    {
+        "code": "CP-MAHADIPUR-01",
+        "name": "Mahadipur Transit Gateway",
+        "location": "Mahadipur Checkpost, Indo-Bangladesh Border",
+        "state": "West Bengal",
+        "district": "Malda",
+        "status": "ACTIVE"
+    },
+    {
+        "code": "CP-CHANG-01",
+        "name": "Changrabandha Land Port",
+        "location": "Changrabandha ICP, Indo-Bangladesh Border",
+        "state": "West Bengal",
+        "district": "Cooch Behar",
+        "status": "ACTIVE"
+    },
+    {
+        "code": "CP-DAWKI-01",
+        "name": "Dawki Integrated Checkpost",
+        "location": "Dawki Gorge Point, Indo-Bangladesh Border",
+        "state": "Meghalaya",
+        "district": "West Jaintia Hills",
+        "status": "ACTIVE"
+    },
+    {
+        "code": "CP-AGARTALA-01",
+        "name": "Agartala Integrated Checkpost",
+        "location": "Akhaura-Agartala ICP, Indo-Bangladesh Border",
+        "state": "Tripura",
+        "district": "West Tripura",
+        "status": "ACTIVE"
+    },
+    {
+        "code": "CP-SUTARKANDI-01",
+        "name": "Sutarkandi Border Post",
+        "location": "Sutarkandi Land Port, Indo-Bangladesh Border",
+        "state": "Assam",
+        "district": "Karimganj",
+        "status": "ACTIVE"
+    },
+    {
+        "code": "CP-DARRANGA-01",
+        "name": "Darranga Border Gate",
+        "location": "Darranga ICP, Indo-Bhutan Frontier",
+        "state": "Assam",
+        "district": "Baksa",
+        "status": "ACTIVE"
+    },
+    {
+        "code": "CP-GELEPHU-01",
+        "name": "Gelephu Transit Corridor",
+        "location": "Hathisar-Gelephu Gate, Indo-Bhutan Frontier",
+        "state": "Assam",
+        "district": "Chirang",
+        "status": "ACTIVE"
+    },
+    {
+        "code": "CP-RUPAIDIHA-01",
+        "name": "Rupaidiha Land Port Unit",
+        "location": "Rupaidiha ICP, Indo-Nepal Border",
+        "state": "Uttar Pradesh",
+        "district": "Bahraich",
+        "status": "ACTIVE"
+    },
+    {
+        "code": "CP-BHITTHAMORE-01",
+        "name": "Bhitthamore Border Station",
+        "location": "Bhitthamore Checkpost, Indo-Nepal Border",
+        "state": "Bihar",
+        "district": "Sitamarhi",
+        "status": "ACTIVE"
+    }
+]
+
+SYNTHETIC_OFFICERS = [
+    # Station Inspection Officers (1-2 assigned checkpoints)
+    {
+        "badge_id": "SSB-7741",
+        "full_name": "Inspector R. K. Sharma",
+        "role": "OFFICER",
+        "primary_cp": "CP-RAXAUL-01",
+        "assigned_cps": ["CP-RAXAUL-01", "CP-JOGBANI-01"],
+        "password": "officer123"
+    },
+    {
+        "badge_id": "SSB-7742",
+        "full_name": "Sub-Inspector Priya Nair",
+        "role": "OFFICER",
+        "primary_cp": "CP-RAXAUL-01",
+        "assigned_cps": ["CP-RAXAUL-01"],
+        "password": "officer123"
+    },
+    {
+        "badge_id": "SSB-7743",
+        "full_name": "Inspector Dinesh Kumar",
+        "role": "OFFICER",
+        "primary_cp": "CP-RANIGANJ-01",
+        "assigned_cps": ["CP-RANIGANJ-01", "CP-HILI-01"],
+        "password": "officer123"
+    },
+    {
+        "badge_id": "SSB-7744",
+        "full_name": "Sub-Inspector Ananya Sen",
+        "role": "OFFICER",
+        "primary_cp": "CP-RANIGANJ-01",
+        "assigned_cps": ["CP-RANIGANJ-01"],
+        "password": "officer123"
+    },
+    {
+        "badge_id": "SSB-7745",
+        "full_name": "Inspector Amit Joshi",
+        "role": "OFFICER",
+        "primary_cp": "CP-PANITANKI-01",
+        "assigned_cps": ["CP-PANITANKI-01", "CP-CHANG-01"],
+        "password": "officer123"
+    },
+    {
+        "badge_id": "SSB-7746",
+        "full_name": "Sub-Inspector Vikram Choudhary",
+        "role": "OFFICER",
+        "primary_cp": "CP-PANITANKI-01",
+        "assigned_cps": ["CP-PANITANKI-01"],
+        "password": "officer123"
+    },
+    {
+        "badge_id": "SSB-7747",
+        "full_name": "Inspector Neha Mishra",
+        "role": "OFFICER",
+        "primary_cp": "CP-JAIGAON-01",
+        "assigned_cps": ["CP-JAIGAON-01", "CP-DARRANGA-01"],
+        "password": "officer123"
+    },
+    {
+        "badge_id": "SSB-7748",
+        "full_name": "Sub-Inspector Rahul Yadav",
+        "role": "OFFICER",
+        "primary_cp": "CP-JAIGAON-01",
+        "assigned_cps": ["CP-JAIGAON-01"],
+        "password": "officer123"
+    },
+    {
+        "badge_id": "SSB-7749",
+        "full_name": "Inspector S. K. Patel",
+        "role": "OFFICER",
+        "primary_cp": "CP-SONAULI-01",
+        "assigned_cps": ["CP-SONAULI-01", "CP-RUPAIDIHA-01"],
+        "password": "officer123"
+    },
+    {
+        "badge_id": "SSB-7750",
+        "full_name": "Sub-Inspector Meera Gupta",
+        "role": "OFFICER",
+        "primary_cp": "CP-BANBASA-01",
+        "assigned_cps": ["CP-BANBASA-01"],
+        "password": "officer123"
+    },
+    {
+        "badge_id": "SSB-7751",
+        "full_name": "Inspector Sandeep Singh",
+        "role": "OFFICER",
+        "primary_cp": "CP-GHOJADANGA-01",
+        "assigned_cps": ["CP-GHOJADANGA-01", "CP-MAHADIPUR-01"],
+        "password": "officer123"
+    },
+    {
+        "badge_id": "SSB-7752",
+        "full_name": "Sub-Inspector Pooja Verma",
+        "role": "OFFICER",
+        "primary_cp": "CP-AGARTALA-01",
+        "assigned_cps": ["CP-AGARTALA-01", "CP-DAWKI-01"],
+        "password": "officer123"
+    },
+
+    # Section Supervisors (2-3 regional checkpoints)
+    {
+        "badge_id": "SSB-1002",
+        "full_name": "Asst. Commandant A. Verma",
+        "role": "SUPERVISOR",
+        "primary_cp": "CP-RANIGANJ-01",
+        "assigned_cps": ["CP-RANIGANJ-01", "CP-HILI-01", "CP-MAHADIPUR-01"],
+        "password": "super123"
+    },
+    {
+        "badge_id": "SSB-1003",
+        "full_name": "Asst. Commandant K. S. Rawat",
+        "role": "SUPERVISOR",
+        "primary_cp": "CP-RAXAUL-01",
+        "assigned_cps": ["CP-RAXAUL-01", "CP-JOGBANI-01", "CP-BHITTHAMORE-01"],
+        "password": "super123"
+    },
+    {
+        "badge_id": "SSB-1004",
+        "full_name": "Asst. Commandant Sneha Banerjee",
+        "role": "SUPERVISOR",
+        "primary_cp": "CP-PANITANKI-01",
+        "assigned_cps": ["CP-PANITANKI-01", "CP-JAIGAON-01", "CP-CHANG-01"],
+        "password": "super123"
+    },
+    {
+        "badge_id": "SSB-1005",
+        "full_name": "Asst. Commandant Rajesh Thakur",
+        "role": "SUPERVISOR",
+        "primary_cp": "CP-SONAULI-01",
+        "assigned_cps": ["CP-SONAULI-01", "CP-RUPAIDIHA-01", "CP-BANBASA-01"],
+        "password": "super123"
+    },
+    {
+        "badge_id": "SSB-1006",
+        "full_name": "Asst. Commandant G. C. Reddy",
+        "role": "SUPERVISOR",
+        "primary_cp": "CP-AGARTALA-01",
+        "assigned_cps": ["CP-AGARTALA-01", "CP-DAWKI-01", "CP-SUTARKANDI-01"],
+        "password": "super123"
+    },
+    {
+        "badge_id": "SSB-1007",
+        "full_name": "Asst. Commandant T. N. Das",
+        "role": "SUPERVISOR",
+        "primary_cp": "CP-DARRANGA-01",
+        "assigned_cps": ["CP-DARRANGA-01", "CP-GELEPHU-01", "CP-JAIGAON-01"],
+        "password": "super123"
+    },
+
+    # Border Intelligence Analysts (Regional Sector Cluster)
+    {
+        "badge_id": "SSB-5099",
+        "full_name": "Senior Analyst P. Singh",
+        "role": "ANALYST",
+        "primary_cp": "CP-PANITANKI-01",
+        "assigned_cps": ["CP-PANITANKI-01", "CP-RAXAUL-01", "CP-JAIGAON-01", "CP-RANIGANJ-01"],
+        "password": "analyst123"
+    },
+    {
+        "badge_id": "SSB-5100",
+        "full_name": "Senior Analyst Ritu Saxena",
+        "role": "ANALYST",
+        "primary_cp": "CP-SONAULI-01",
+        "assigned_cps": ["CP-SONAULI-01", "CP-BANBASA-01", "CP-RUPAIDIHA-01", "CP-BHITTHAMORE-01"],
+        "password": "analyst123"
+    },
+    {
+        "badge_id": "SSB-5101",
+        "full_name": "Analyst Gaurav Iyer",
+        "role": "ANALYST",
+        "primary_cp": "CP-AGARTALA-01",
+        "assigned_cps": ["CP-AGARTALA-01", "CP-DAWKI-01", "CP-SUTARKANDI-01", "CP-GHOJADANGA-01"],
+        "password": "analyst123"
+    },
+    {
+        "badge_id": "SSB-5102",
+        "full_name": "Analyst Sunita Roy",
+        "role": "ANALYST",
+        "primary_cp": "CP-CHANG-01",
+        "assigned_cps": ["CP-CHANG-01", "CP-HILI-01", "CP-MAHADIPUR-01", "CP-DARRANGA-01"],
+        "password": "analyst123"
+    },
+
+    # Command Administrators (Authorized for ALL checkpoints)
+    {
+        "badge_id": "SSB-0001",
+        "full_name": "Commandant M. S. Rawat",
+        "role": "ADMIN",
+        "primary_cp": "CP-RAXAUL-01",
+        "assigned_cps": [cp["code"] for cp in SYNTHETIC_CHECKPOINTS],
+        "password": "admin123"
+    },
+    {
+        "badge_id": "SSB-0002",
+        "full_name": "DIG V. K. Malhotra",
+        "role": "ADMIN",
+        "primary_cp": "CP-RAXAUL-01",
+        "assigned_cps": [cp["code"] for cp in SYNTHETIC_CHECKPOINTS],
+        "password": "admin123"
     }
 ]
 
@@ -120,6 +427,8 @@ def _migrate_existing_tables():
                 conn.execute(text("ALTER TABLE officers ADD COLUMN created_at DATETIME"))
             if "last_login" not in cols:
                 conn.execute(text("ALTER TABLE officers ADD COLUMN last_login DATETIME"))
+            if "assigned_checkpoints" not in cols:
+                conn.execute(text("ALTER TABLE officers ADD COLUMN assigned_checkpoints JSON"))
 
         # Check traveler_biometrics columns
         if "traveler_biometrics" in table_names:
@@ -232,63 +541,35 @@ def init_db():
                 ))
         db.commit()
 
-        # 3. Seed Officers with Checkpoint Links
+        # 3. Seed Officers with Checkpoint Links (All 24 synthetic officers)
         existing_officers = {o.badge_id: o for o in db.query(Officer).all()}
-        raxaul_cp = cp_map.get("CP-RAXAUL-01")
-        raniganj_cp = cp_map.get("CP-RANIGANJ-01")
-        panitanki_cp = cp_map.get("CP-PANITANKI-01")
 
-        officers_to_seed = [
-            {
-                "badge_id": "SSB-7741",
-                "full_name": "Inspector R. K. Sharma",
-                "role": "OFFICER",
-                "checkpoint": raxaul_cp,
-                "password": "officer123"
-            },
-            {
-                "badge_id": "SSB-1002",
-                "full_name": "Asst. Commandant A. Verma",
-                "role": "SUPERVISOR",
-                "checkpoint": raniganj_cp,
-                "password": "super123"
-            },
-            {
-                "badge_id": "SSB-5099",
-                "full_name": "Senior Analyst P. Singh",
-                "role": "ANALYST",
-                "checkpoint": panitanki_cp,
-                "password": "analyst123"
-            },
-            {
-                "badge_id": "SSB-0001",
-                "full_name": "Commandant M. S. Rawat",
-                "role": "ADMIN",
-                "checkpoint": raxaul_cp,
-                "password": "admin123"
-            }
-        ]
-
-        for off_data in officers_to_seed:
+        for off_data in SYNTHETIC_OFFICERS:
             badge = off_data["badge_id"]
+            primary_code = off_data.get("primary_cp")
+            cp = cp_map.get(primary_code)
+            assigned_cps = off_data.get("assigned_cps", [primary_code] if primary_code else [])
+
             if badge not in existing_officers:
-                cp = off_data["checkpoint"]
                 db.add(Officer(
                     badge_id=badge,
                     full_name=off_data["full_name"],
                     role=off_data["role"],
                     checkpoint_id=cp.id if cp else None,
                     checkpoint_location=cp.name if cp else "SSB Checkpoint Unit",
+                    assigned_checkpoints=assigned_cps,
                     password_hash=get_password_hash(off_data["password"]),
                     status="ACTIVE"
                 ))
             else:
-                # Update checkpoint link if missing
                 off = existing_officers[badge]
-                cp = off_data["checkpoint"]
                 if not off.checkpoint_id and cp:
                     off.checkpoint_id = cp.id
                     off.checkpoint_location = cp.name
+                if not off.assigned_checkpoints or len(off.assigned_checkpoints) == 0:
+                    off.assigned_checkpoints = assigned_cps
+                if not off.password_hash or is_legacy_hash(off.password_hash):
+                    off.password_hash = get_password_hash(off_data["password"])
         db.commit()
 
         # 4. Seed Reference Documents & Blacklisted Documents

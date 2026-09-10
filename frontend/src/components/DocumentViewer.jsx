@@ -250,41 +250,47 @@ export default function DocumentViewer({
 
       {/* 3. Dedicated Canvas Backdrop (#0B1220) Inside Image Viewer Only */}
       <div className="flex-1 min-h-[300px] sm:min-h-[360px] bg-canvas relative overflow-hidden flex items-center justify-center p-3 sm:p-4 select-none">
-        {activeTab === 'metadata' ? (
+        {!rawDocumentUrl ? (
+          <div className="flex flex-col items-center justify-center text-center p-6 text-ink-tertiary">
+            <FileText className="w-12 h-12 opacity-30 mb-2 text-ink-secondary" />
+            <span className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+              Document Evidence: NOT PROVIDED
+            </span>
+            <span className="text-[11px] text-ink-tertiary mt-1 max-w-xs">
+              Screening executed with traveler biometric capture only. Forensic inspection skipped.
+            </span>
+          </div>
+        ) : activeTab === 'metadata' ? (
           /* Metadata Inspection Container */
           <div className="w-full max-w-md bg-[#111827] border border-[#1F2937] rounded-sm p-4 text-white">
-            <div className="flex items-center gap-2 pb-2.5 border-b border-[#1F2937] text-xs font-semibold text-white uppercase tracking-[0.04em]">
-              <FileText className="w-3.5 h-3.5 text-[#38BDF8]" />
-              <span>Container & Header Signatures</span>
-            </div>
-
-            <div className="flex flex-col gap-2 mt-3 text-xs">
-              <div className="flex justify-between py-1 border-b border-[#1F2937]">
-                <span className="text-[#9CA3AF]">Ingestion Channel:</span>
-                <span className="font-medium text-white">High-Resolution Flatbed Scanner</span>
+            <h4 className="text-xs font-semibold uppercase tracking-[0.03em] text-[#9CA3AF] mb-3">
+              Substrate EXIF Profile & Header Bytes
+            </h4>
+            <div className="flex flex-col gap-2 text-xs font-mono-code">
+              <div className="flex justify-between border-b border-[#1F2937] pb-1.5">
+                <span className="text-[#6B7280]">Color Mode</span>
+                <span className="text-white">RGB 24-Bit Linear</span>
               </div>
-              <div className="flex justify-between py-1 border-b border-[#1F2937]">
-                <span className="text-[#9CA3AF]">Color Space:</span>
-                <span className="font-medium text-white">sRGB 24-bit (3 Channel)</span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-[#1F2937]">
-                <span className="text-[#9CA3AF]">Resolution:</span>
-                <span className="font-mono-code tabular-nums text-white">300 DPI Native</span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-[#1F2937]">
-                <span className="text-[#9CA3AF]">EXIF Status:</span>
-                <span className={`font-semibold ${exifFlags.length > 0 ? 'text-danger' : 'text-success'}`}>
-                  {exifFlags.length > 0 ? 'Anomalies Identified' : 'Standard Hardware Profile'}
+              <div className="flex justify-between border-b border-[#1F2937] pb-1.5">
+                <span className="text-[#6B7280]">Resolution</span>
+                <span className="text-white">
+                  {dimensions.width > 0 ? `${dimensions.width} x ${dimensions.height}` : 'Normalized Full-Frame'}
                 </span>
               </div>
-              {exifFlags.length > 0 && (
-                <div className="mt-1 p-2 bg-[#7F1D1D]/30 border border-[#991B1B]/40 rounded-sm">
-                  <div className="text-[10.5px] font-semibold text-[#FCA5A5] uppercase tracking-[0.03em] mb-1">
-                    Flagged Header Tags:
-                  </div>
-                  <div className="text-[11px] text-[#FECACA] font-mono-code">{exifFlags.join('; ')}</div>
-                </div>
-              )}
+              <div className="flex justify-between border-b border-[#1F2937] pb-1.5">
+                <span className="text-[#6B7280]">ICC Profile</span>
+                <span className="text-white">sRGB IEC61966-2.1</span>
+              </div>
+              <div className="flex justify-between border-b border-[#1F2937] pb-1.5">
+                <span className="text-[#6B7280]">Compression Engine</span>
+                <span className="text-white">Standard Baseline DCT</span>
+              </div>
+              <div className="flex flex-col gap-1 pt-1">
+                <span className="text-[#6B7280]">Inspection Flags</span>
+                <span className="text-[#E5E7EB] text-[11px]">
+                  {exifFlags.length > 0 ? exifFlags.join('; ') : 'No Anomalous Metadata Tags Detected'}
+                </span>
+              </div>
             </div>
           </div>
         ) : (

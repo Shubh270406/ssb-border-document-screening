@@ -89,6 +89,24 @@ FLAG_CATALOG = {
         "severity": "HIGH",
         "default_message": "A highly similar facial biometric is associated with another synthetic identity record.",
         "source": "Biometrics"
+    },
+    "BIOMETRIC_NOT_PROVIDED": {
+        "title": "Biometric Input Not Provided",
+        "severity": "LOW",
+        "default_message": "Traveler live biometric was not provided. Biometric 1:1 cross-match skipped.",
+        "source": "Biometrics"
+    },
+    "DOCUMENT_NOT_PROVIDED": {
+        "title": "Document Not Provided",
+        "severity": "LOW",
+        "default_message": "Identity document was not provided. Biometric-only screening performed.",
+        "source": "Validation"
+    },
+    "REFERENCE_BIOMETRIC_MATCH": {
+        "title": "Reference Biometric Match Detected",
+        "severity": "LOW",
+        "default_message": "Traveler biometric matches an enrolled synthetic reference database record.",
+        "source": "Reference"
     }
 }
 
@@ -112,7 +130,8 @@ class RiskScoringEngine:
         tampering_score: float,
         face_match_score: float,
         liveness_passed: bool,
-        duplicate_flag: bool
+        duplicate_flag: bool,
+        screening_mode: str = "FULL"
     ) -> Dict[str, Any]:
         # 1. Validation & Reference Sub-Score (0-100)
         val_score = 0.0
@@ -130,9 +149,18 @@ class RiskScoringEngine:
         val_score = min(100.0, val_score)
 
         # 2. Biometric Mismatch Sub-Score (0-100)
-        face_mismatch_score = max(0.0, 100.0 - face_match_score)
-        if not liveness_passed:
-            face_mismatch_score = max(face_mismatch_score, 80.0)
+        if screening_mode == "BIOMETRIC_ONLY":
+            # No document to compare with. Only penalize if liveness failed.
+            face_mismatch_score = 0.0 if liveness_passed else 80.0
+            tampering_score = 0.0
+        elif screening_mode == "DOCUMENT_ONLY":
+            # No live photo provided. Biometric mismatch does not apply.
+            face_mismatch_score = 0.0
+        else:
+            # FULL or SYNTHETIC mode: compute 1:1 cross-match mismatch
+            face_mismatch_score = max(0.0, 100.0 - face_match_score)
+            if not liveness_passed:
+                face_mismatch_score = max(face_mismatch_score, 80.0)
 
         # 3. Overall Weighted Risk Score
         total_risk = (
@@ -145,11 +173,12 @@ class RiskScoringEngine:
         has_blacklist = any(
             f.code in ["BLACKLIST_MATCH", "BLACKLISTED_DOCUMENT"] for f in validation_flags
         )
-        has_severe_face_mismatch = face_match_score < 45.0
-        has_severe_tampering = tampering_score >= 45.0
-        has_invalid_id = any(
+        has_severe_face_mismatch = (screening_mode in ["FULL", "SYNTHETIC"]) and (face_match_score < 45.0)
+        has_severe_tampering = (screening_mode in ["FULL", "DOCUMENT_ONLY", "SYNTHETIC"]) and (tampering_score >= 45.0)
+        has_invalid_id = (screening_mode in ["FULL", "DOCUMENT_ONLY", "SYNTHETIC"]) and any(
             f.code in ["INVALID_AADHAAR_VERHOEFF", "MRZ_CHECKSUM_MISMATCH"] for f in validation_flags
         )
+        has_liveness_fail = (screening_mode in ["FULL", "BIOMETRIC_ONLY", "SYNTHETIC"]) and not liveness_passed
 
         if has_blacklist:
             total_risk = max(total_risk, 88.0)
@@ -159,6 +188,8 @@ class RiskScoringEngine:
             total_risk = max(total_risk, 74.0)
         elif has_invalid_id:
             total_risk = max(total_risk, 70.0)
+        elif has_liveness_fail:
+            total_risk = max(total_risk, 75.0)
 
         total_risk = round(min(100.0, max(0.0, total_risk)), 2)
 
@@ -172,7 +203,7 @@ class RiskScoringEngine:
 
         # 5. Enrich and standardize explainable flags
         standardized_flags = self._standardize_flags(
-            validation_flags, tampering_score, face_match_score, liveness_passed, duplicate_flag
+            validation_flags, tampering_score, face_match_score, liveness_passed, duplicate_flag, screening_mode
         )
 
         # Scale sub-scores to exact requested breakdown:
@@ -210,7 +241,8 @@ class RiskScoringEngine:
         tampering_score: float,
         face_match_score: float,
         liveness_passed: bool,
-        duplicate_flag: bool
+        duplicate_flag: bool,
+        screening_mode: str = "FULL"
     ) -> List[ValidationFlag]:
         out_flags: List[ValidationFlag] = []
         seen_codes = set()
@@ -230,33 +262,36 @@ class RiskScoringEngine:
                 source=source
             ))
 
-        # Check additional synthesized indicators
-        if tampering_score > 35.0 and "PHOTO_BOUNDARY_ANOMALY" not in seen_codes and "ELA_ANOMALY" not in seen_codes:
-            out_flags.append(ValidationFlag(
-                code="PHOTO_BOUNDARY_ANOMALY",
-                title="Photo Boundary Anomaly",
-                message=f"Forensic indicators detected potential image manipulation (Tampering Score: {tampering_score}/100).",
-                severity="HIGH" if tampering_score > 55.0 else "MEDIUM",
-                source="Forensics"
-            ))
+        # Check additional synthesized indicators based on screening mode
+        if screening_mode in ["FULL", "DOCUMENT_ONLY", "SYNTHETIC"]:
+            if tampering_score > 35.0 and "PHOTO_BOUNDARY_ANOMALY" not in seen_codes and "ELA_ANOMALY" not in seen_codes:
+                out_flags.append(ValidationFlag(
+                    code="PHOTO_BOUNDARY_ANOMALY",
+                    title="Photo Boundary Anomaly",
+                    message=f"Forensic indicators detected potential image manipulation (Tampering Score: {tampering_score}/100).",
+                    severity="HIGH" if tampering_score > 55.0 else "MEDIUM",
+                    source="Forensics"
+                ))
 
-        if face_match_score < 70.0 and "FACE_MISMATCH" not in seen_codes:
-            out_flags.append(ValidationFlag(
-                code="FACE_MISMATCH",
-                title="Face Similarity Below Threshold",
-                message=f"Captured traveler image has low biometric similarity to document photo (Match Score: {face_match_score}%).",
-                severity="HIGH" if face_match_score < 50.0 else "MEDIUM",
-                source="Biometrics"
-            ))
+        if screening_mode in ["FULL", "SYNTHETIC"]:
+            if face_match_score < 70.0 and "FACE_MISMATCH" not in seen_codes:
+                out_flags.append(ValidationFlag(
+                    code="FACE_MISMATCH",
+                    title="Face Similarity Below Threshold",
+                    message=f"Captured traveler image has low biometric similarity to document photo (Match Score: {face_match_score}%).",
+                    severity="HIGH" if face_match_score < 50.0 else "MEDIUM",
+                    source="Biometrics"
+                ))
 
-        if not liveness_passed and "LIVENESS_FAILED" not in seen_codes:
-            out_flags.append(ValidationFlag(
-                code="LIVENESS_FAILED",
-                title="Liveness Verification Failed",
-                message="Live traveler photo failed basic liveness check (Potential paper print or screen replay attack).",
-                severity="HIGH",
-                source="Biometrics"
-            ))
+        if screening_mode in ["FULL", "BIOMETRIC_ONLY", "SYNTHETIC"]:
+            if not liveness_passed and "LIVENESS_FAILED" not in seen_codes:
+                out_flags.append(ValidationFlag(
+                    code="LIVENESS_FAILED",
+                    title="Liveness Verification Failed",
+                    message="Live traveler photo failed basic liveness check (Potential paper print or screen replay attack).",
+                    severity="HIGH",
+                    source="Biometrics"
+                ))
 
         if duplicate_flag and "DUPLICATE_IDENTITY_RECORD" not in seen_codes:
             out_flags.append(ValidationFlag(
@@ -265,6 +300,24 @@ class RiskScoringEngine:
                 message="SECURITY ALERT: Facial biometric matches an existing record under a different document number/name.",
                 severity="HIGH",
                 source="Biometrics"
+            ))
+
+        if screening_mode == "DOCUMENT_ONLY" and "BIOMETRIC_NOT_PROVIDED" not in seen_codes:
+            out_flags.append(ValidationFlag(
+                code="BIOMETRIC_NOT_PROVIDED",
+                title="Biometric Input Not Provided",
+                message="Traveler live biometric was not provided. Biometric 1:1 cross-match skipped.",
+                severity="LOW",
+                source="Biometrics"
+            ))
+
+        if screening_mode == "BIOMETRIC_ONLY" and "DOCUMENT_NOT_PROVIDED" not in seen_codes:
+            out_flags.append(ValidationFlag(
+                code="DOCUMENT_NOT_PROVIDED",
+                title="Document Not Provided",
+                message="Identity document was not provided. Biometric-only screening performed.",
+                severity="LOW",
+                source="Validation"
             ))
 
         return out_flags

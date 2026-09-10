@@ -9,10 +9,12 @@ from pathlib import Path
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Body, status
 from sqlalchemy.orm import Session
-from app.core.config import UPLOAD_DIR, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, PIPELINE_VERSION, SAMPLE_DOCUMENTS_DIR
+from app.core.config import UPLOAD_DIR, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, PIPELINE_VERSION, SAMPLE_DOCUMENTS_DIR, STATIC_DATA_DIR
 from app.core.database import get_db
-from app.db.models import ScreeningLog, TravelerBiometric, Checkpoint, ForensicReport
+from app.db.models import ScreeningLog, TravelerBiometric, Checkpoint, ForensicReport, Officer
 from app.core.audit_chain import compute_record_hash, GENESIS_HASH
+from app.api.deps import require_roles
+from app.api.v1.endpoints.audit import get_authorized_checkpoint_scopes
 from app.services.ocr.ocr_engine import OCREngine
 from app.services.validation.reference_checker import check_blacklist, check_expiry, check_duplicate_identity
 from app.services.tampering.tampering_aggregator import TamperingAggregator
@@ -22,6 +24,7 @@ from app.services.risk.scoring_engine import RiskScoringEngine
 from app.schemas.screening import ScreeningResponse, DecisionRequest, ValidationFlag, ModuleTimings, EvaluateRiskRequest
 
 router = APIRouter()
+screening_officer_guard = require_roles(["OFFICER", "SUPERVISOR", "ADMIN"])
 
 ocr_engine = OCREngine()
 tampering_aggregator = TamperingAggregator()
@@ -29,10 +32,44 @@ face_service = FaceMatcherService()
 liveness_service = LivenessDetectorService()
 risk_engine = RiskScoringEngine()
 
+def _sanitize_document_path(path_str: Optional[str]) -> Optional[str]:
+    """
+    Ensures document_path provided as an arbitrary string is strictly confined within
+    UPLOAD_DIR or SAMPLE_DOCUMENTS_DIR. Prevents path traversal and arbitrary file inspection.
+    """
+    if not path_str:
+        return None
+    try:
+        resolved = Path(path_str).resolve()
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid document path format."
+        )
+    allowed_dirs = [
+        UPLOAD_DIR.resolve(),
+        SAMPLE_DOCUMENTS_DIR.resolve(),
+        (STATIC_DATA_DIR / "sample_documents").resolve()
+    ]
+    is_safe = False
+    for allowed in allowed_dirs:
+        try:
+            if allowed.exists() and (resolved == allowed or allowed in resolved.parents):
+                is_safe = True
+                break
+        except Exception:
+            continue
+    if not is_safe or not resolved.exists() or not resolved.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or unauthorized document path."
+        )
+    return str(resolved)
+
 def _validate_and_save_upload(file: UploadFile, prefix: str) -> Tuple[str, bytes]:
     """
     Validates file extension and size, sanitizes filename, and saves safely to disk.
-    Prevents path traversal attacks and denial-of-service via oversized files.
+    Prevents path traversal attacks and denial-of-service via oversized or empty files.
     """
     ext = Path(file.filename or "").suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
@@ -42,6 +79,11 @@ def _validate_and_save_upload(file: UploadFile, prefix: str) -> Tuple[str, bytes
         )
 
     file_bytes = file.file.read()
+    if len(file_bytes) == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file is empty."
+        )
     if len(file_bytes) > MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=413,
@@ -58,18 +100,76 @@ def _validate_and_save_upload(file: UploadFile, prefix: str) -> Tuple[str, bytes
 
 @router.post("/scan", response_model=ScreeningResponse)
 async def scan_document(
-    document_file: UploadFile = File(...),
-    live_photo_file: UploadFile = File(None),
-    officer_id: str = Form(None),
+    document_file: Optional[UploadFile] = File(None),
+    live_photo_file: Optional[UploadFile] = File(None),
+    officer_id: Optional[str] = Form(None),
     checkpoint_id: Optional[str] = Form(None),
     checkpoint_location: str = Form("Raxaul Checkpoint"),
+    screening_mode: Optional[str] = Form(None),
+    scenario_key: Optional[str] = Form(None),
+    document_source: Optional[str] = Form(None),
+    live_source: Optional[str] = Form(None),
+    current_user: Officer = Depends(screening_officer_guard),
     db: Session = Depends(get_db)
 ):
     t_global_start = time.perf_counter()
+    authorized_ids, authorized_names, is_unrestricted = get_authorized_checkpoint_scopes(db, current_user)
+    if not is_unrestricted:
+        effective_officer_id = current_user.badge_id
+        if checkpoint_id and checkpoint_id not in authorized_ids:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access denied: personnel '{current_user.badge_id}' is not authorized to screen documents at checkpoint '{checkpoint_id}'."
+            )
+        if checkpoint_location:
+            loc_clean = checkpoint_location.strip().lower()
+            matched = any(
+                loc_clean in name.lower() or name.lower() in loc_clean
+                for name in authorized_names
+            )
+            if not matched:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Access denied: personnel '{current_user.badge_id}' is not authorized to screen documents at checkpoint '{checkpoint_location}'."
+                )
+    else:
+        effective_officer_id = (officer_id.strip() if officer_id and officer_id.strip() else current_user.badge_id)
+
+    # Mode A: No Input Validation
+    if not document_file and not live_photo_file:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Screening requires an identity document and/or traveler biometric input."
+        )
+
+    # Determine Screening Mode & Provenance
+    if scenario_key:
+        effective_mode = "SYNTHETIC"
+    elif live_photo_file and not document_file:
+        effective_mode = "BIOMETRIC_ONLY"
+    elif document_file and not live_photo_file:
+        effective_mode = "DOCUMENT_ONLY"
+    else:
+        effective_mode = screening_mode if screening_mode in ["FULL", "SYNTHETIC"] else "FULL"
+
+    input_provenance = {
+        "screening_mode": effective_mode,
+        "scenario_key": scenario_key,
+        "document": {
+            "provided": bool(document_file),
+            "source": document_source or ("synthetic" if scenario_key else ("upload" if document_file else None)),
+            "filename": document_file.filename if document_file else None
+        },
+        "traveler": {
+            "provided": bool(live_photo_file),
+            "source": live_source or ("synthetic" if scenario_key else ("camera" if live_photo_file else None)),
+            "filename": live_photo_file.filename if live_photo_file else None
+        }
+    }
 
     # Resolve Checkpoint ID & Display Name
-    resolved_cp_id = checkpoint_id
-    resolved_cp_name = checkpoint_location
+    resolved_cp_id = checkpoint_id or current_user.checkpoint_id
+    resolved_cp_name = checkpoint_location or current_user.checkpoint_location or "Raxaul Checkpoint"
     if resolved_cp_id:
         cp_obj = db.query(Checkpoint).filter(Checkpoint.id == resolved_cp_id).first()
         if cp_obj:
@@ -84,109 +184,195 @@ async def scan_document(
             resolved_cp_id = cp_obj.id
             resolved_cp_name = cp_obj.name
 
-    # 1. Security validation and safe file storage
-    orig_doc_name = document_file.filename or ""
-    doc_prefix = "sample_doc" if "sample_" in orig_doc_name else "doc"
-    doc_path, doc_bytes = _validate_and_save_upload(document_file, doc_prefix)
-
-    # Link sample sidecar calibration metadata if uploaded from sample suite
-    orig_base = os.path.basename(orig_doc_name)
-    sidecar_src = SAMPLE_DOCUMENTS_DIR / f"{orig_base}.meta.json"
-    if not sidecar_src.exists():
-        fallback_dir = Path(os.path.dirname(UPLOAD_DIR)) / "sample_documents"
-        sidecar_src = fallback_dir / f"{orig_base}.meta.json"
-
-    if sidecar_src.exists():
-        try:
-            with open(sidecar_src, "r") as fs, open(doc_path + ".meta.json", "w") as fd:
-                fd.write(fs.read())
-        except Exception:
-            pass
-
-    live_photo_path = None
-    if live_photo_file:
-        orig_live_name = live_photo_file.filename or ""
-        live_prefix = "sample_live" if "sample_" in orig_live_name else "live"
-        live_photo_path, _ = _validate_and_save_upload(live_photo_file, live_prefix)
-
-    # Read image array
-    doc_np = cv2.imdecode(np.frombuffer(doc_bytes, np.uint8), cv2.IMREAD_COLOR)
-    if doc_np is None or doc_np.size == 0:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Failed to decode identity document image. The file may be corrupt."
-        )
-
-    # 2. Module: Preprocessing & OCR Extraction
-    t_ocr_start = time.perf_counter()
-    ocr_result = ocr_engine.extract_document_data(doc_np, image_path=doc_path)
-    ocr_seconds = round(time.perf_counter() - t_ocr_start, 3)
-
-    doc_type = ocr_result["document_type"]
-    extracted_fields = ocr_result["extracted_fields"]
-    doc_flags = ocr_result["validation_flags"]
-
-    # 3. Module: Format, Expiry & Reference Watchlist Validation
-    t_val_start = time.perf_counter()
+    # Initialize Document Pipeline State (Default: NOT_PROVIDED)
+    doc_path = None
+    doc_type = "NOT_PROVIDED"
+    extracted_fields = {}
     doc_number = None
     holder_name = None
     expiry_date = None
-
-    if doc_type == "PASSPORT":
-        doc_number = extracted_fields.get("passport_number", {}).get("value")
-        holder_name = f"{extracted_fields.get('surname', {}).get('value', '')} {extracted_fields.get('given_names', {}).get('value', '')}".strip()
-        expiry_date = extracted_fields.get("expiry_date", {}).get("value")
-    elif doc_type == "AADHAAR":
-        doc_number = extracted_fields.get("aadhaar_number", {}).get("value")
-        holder_name = extracted_fields.get("name", {}).get("value")
-    elif doc_type == "DRIVING_LICENCE":
-        doc_number = extracted_fields.get("licence_number", {}).get("value")
-        holder_name = extracted_fields.get("name", {}).get("value")
-        expiry_date = extracted_fields.get("validity", {}).get("value")
-
-    ref_flags = []
-    if doc_number and doc_number != "NOT_DETECTED":
-        ref_flags.extend(check_blacklist(db, doc_number, doc_type))
-    if expiry_date and expiry_date != "NOT_DETECTED":
-        ref_flags.extend(check_expiry(expiry_date))
-
-    validation_flags = doc_flags + ref_flags
-    validation_seconds = round(time.perf_counter() - t_val_start, 3)
-
-    # 4. Module: Multi-Signal Forensic Tampering Analysis
-    t_tamp_start = time.perf_counter()
-    tampering_data = tampering_aggregator.analyze(doc_np, doc_path)
-    for tf in tampering_data.get("tampering_flags", []):
-        validation_flags.append({
-            "code": "TAMPERING_SIGNAL",
-            "title": "Forensic Tampering Indicator",
-            "message": tf,
-            "severity": "HIGH" if tampering_data["overall_tampering_score"] > 50.0 else "MEDIUM",
-            "source": "Forensics"
-        })
-    tampering_seconds = round(time.perf_counter() - t_tamp_start, 3)
-
-    # 5. Module: Biometrics, Face Crop, Similarity & Liveness Verification
-    t_bio_start = time.perf_counter()
-    doc_face_crop = face_service.crop_face(doc_np)
+    doc_flags = []
+    ocr_seconds = 0.0
+    validation_seconds = 0.0
+    tampering_seconds = 0.0
+    doc_face_crop = None
     doc_face_emb = None
-    if doc_face_crop is not None:
-        doc_face_emb = face_service.compute_embedding(doc_face_crop)
+    tampering_data = {
+        "ela_score": 0.0,
+        "exif_score": 0.0,
+        "boundary_score": 0.0,
+        "jpeg_score": 0.0,
+        "overall_tampering_score": 0.0,
+        "heatmap_url": None,
+        "tampering_flags": []
+    }
 
+    # Execute Document Pipeline ONLY if document_file is provided
+    if document_file:
+        orig_doc_name = document_file.filename or ""
+        doc_prefix = "sample_doc" if "sample_" in orig_doc_name else "doc"
+        doc_path, doc_bytes = _validate_and_save_upload(document_file, doc_prefix)
+
+        # Link sample sidecar calibration metadata if uploaded from sample suite
+        orig_base = os.path.basename(orig_doc_name)
+        sidecar_src = SAMPLE_DOCUMENTS_DIR / f"{orig_base}.meta.json"
+        if not sidecar_src.exists():
+            fallback_dir = Path(os.path.dirname(UPLOAD_DIR)) / "sample_documents"
+            sidecar_src = fallback_dir / f"{orig_base}.meta.json"
+
+        if sidecar_src.exists():
+            try:
+                with open(sidecar_src, "r") as fs, open(doc_path + ".meta.json", "w") as fd:
+                    fd.write(fs.read())
+            except Exception:
+                pass
+
+        # Read image array
+        doc_np = cv2.imdecode(np.frombuffer(doc_bytes, np.uint8), cv2.IMREAD_COLOR)
+        if doc_np is None or doc_np.size == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Failed to decode identity document image. The file may be corrupt."
+            )
+
+        # 2. Module: Preprocessing & OCR Extraction
+        t_ocr_start = time.perf_counter()
+        ocr_result = ocr_engine.extract_document_data(doc_np, image_path=doc_path)
+        ocr_seconds = round(time.perf_counter() - t_ocr_start, 3)
+
+        doc_type = ocr_result["document_type"]
+        extracted_fields = ocr_result["extracted_fields"]
+        doc_flags = ocr_result["validation_flags"]
+
+        # 3. Module: Format, Expiry & Reference Watchlist Validation
+        t_val_start = time.perf_counter()
+        if doc_type == "PASSPORT":
+            doc_number = extracted_fields.get("passport_number", {}).get("value")
+            holder_name = f"{extracted_fields.get('surname', {}).get('value', '')} {extracted_fields.get('given_names', {}).get('value', '')}".strip()
+            expiry_date = extracted_fields.get("expiry_date", {}).get("value")
+        elif doc_type == "AADHAAR":
+            doc_number = extracted_fields.get("aadhaar_number", {}).get("value")
+            holder_name = extracted_fields.get("name", {}).get("value")
+        elif doc_type == "DRIVING_LICENCE":
+            doc_number = extracted_fields.get("licence_number", {}).get("value")
+            holder_name = extracted_fields.get("name", {}).get("value")
+            expiry_date = extracted_fields.get("validity", {}).get("value")
+
+        ref_flags = []
+        if doc_number and doc_number != "NOT_DETECTED":
+            ref_flags.extend(check_blacklist(db, doc_number, doc_type))
+        if expiry_date and expiry_date != "NOT_DETECTED":
+            ref_flags.extend(check_expiry(expiry_date))
+
+        validation_flags = doc_flags + ref_flags
+        validation_seconds = round(time.perf_counter() - t_val_start, 3)
+
+        # 4. Module: Multi-Signal Forensic Tampering Analysis
+        t_tamp_start = time.perf_counter()
+        tampering_data = tampering_aggregator.analyze(doc_np, doc_path)
+        for tf in tampering_data.get("tampering_flags", []):
+            validation_flags.append({
+                "code": "TAMPERING_SIGNAL",
+                "title": "Forensic Tampering Indicator",
+                "message": tf,
+                "severity": "HIGH" if tampering_data["overall_tampering_score"] > 50.0 else "MEDIUM",
+                "source": "Forensics"
+            })
+        tampering_seconds = round(time.perf_counter() - t_tamp_start, 3)
+
+        doc_face_crop = face_service.crop_face(doc_np)
+        if doc_face_crop is not None:
+            doc_face_emb = face_service.compute_embedding(doc_face_crop)
+    else:
+        validation_flags = []
+
+    # 5. Module: Traveler Biometrics, Face Crop, Similarity, Liveness & Reference Matching
+    t_bio_start = time.perf_counter()
+    live_photo_path = None
     similarity_score = 0.0
     liveness_passed = True
     liveness_msg = "Live verification not performed"
     liveness_steps = None
     duplicate_flag = False
     dup_doc = None
+    reference_match_flag = False
+    reference_match_details = None
 
-    if live_photo_path:
-        live_np = cv2.imread(live_photo_path)
+    if live_photo_file:
+        orig_live_name = live_photo_file.filename or ""
+        live_prefix = "sample_live" if "sample_" in orig_live_name else "live"
+        live_photo_path, live_bytes = _validate_and_save_upload(live_photo_file, live_prefix)
+
+        live_np = cv2.imdecode(np.frombuffer(live_bytes, np.uint8), cv2.IMREAD_COLOR)
+        if live_np is None or live_np.size == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Failed to decode traveler live photo. The file may be corrupt."
+            )
+
         live_face_crop = face_service.crop_face(live_np)
-        similarity_score = face_service.calculate_similarity_score(doc_face_crop, live_face_crop)
         liveness_passed, liveness_msg, liveness_steps = liveness_service.verify_liveness(live_np)
 
-    if doc_face_emb is not None and doc_number and doc_number != "NOT_DETECTED":
+        # 1:1 cross-match ONLY if both document and traveler face exist
+        if doc_face_crop is not None and live_face_crop is not None:
+            similarity_score = face_service.calculate_similarity_score(doc_face_crop, live_face_crop)
+        else:
+            similarity_score = 0.0
+
+        # In BIOMETRIC_ONLY mode: Reference Biometric Lookup against synthetic reference database
+        if effective_mode == "BIOMETRIC_ONLY" and live_face_crop is not None:
+            live_face_emb = face_service.compute_embedding(live_face_crop)
+            if live_face_emb is not None and not np.all(live_face_emb == 0):
+                records = db.query(TravelerBiometric).all()
+                best_sim = 0.0
+                best_rec = None
+                for rec in records:
+                    rec_emb_bytes = getattr(rec, "face_embedding", None)
+                    if rec_emb_bytes:
+                        stored_emb = np.frombuffer(bytes(rec_emb_bytes), dtype=np.float32)
+                        if len(stored_emb) == len(live_face_emb):
+                            dot_prod = float(np.dot(live_face_emb, stored_emb))
+                            norm1 = float(np.linalg.norm(live_face_emb))
+                            norm2 = float(np.linalg.norm(stored_emb))
+                            if norm1 > 0 and norm2 > 0:
+                                sim = ((dot_prod / (norm1 * norm2)) + 1.0) / 2.0 * 100.0
+                                if sim > best_sim:
+                                    best_sim = sim
+                                    best_rec = rec
+
+                if best_sim >= 95.0 and best_rec:
+                    reference_match_flag = True
+                    reference_match_details = {
+                        "matched": True,
+                        "source": "Synthetic Reference Database",
+                        "match_basis": f"Biometric Cosine Similarity ({best_sim:.1f}%)",
+                        "reference_record_id": best_rec.id,
+                        "reference_holder_name": best_rec.holder_name,
+                        "document_number_on_record": best_rec.document_number,
+                        "similarity_score": round(best_sim, 1)
+                    }
+                    ref_doc_num = best_rec.document_number
+                    if ref_doc_num:
+                        ref_check_flags = check_blacklist(db, ref_doc_num)
+                        if ref_check_flags:
+                            seen_ref_msgs = set()
+                            for rcf in ref_check_flags:
+                                msg = f"Reference Biometric Match: Traveler matches watchlisted identity {best_rec.holder_name} (Record #{ref_doc_num})."
+                                if msg not in seen_ref_msgs:
+                                    seen_ref_msgs.add(msg)
+                                    rcf["message"] = msg
+                                    validation_flags.append(rcf)
+                        else:
+                            validation_flags.append({
+                                "code": "REFERENCE_BIOMETRIC_MATCH",
+                                "title": "Reference Biometric Match Detected",
+                                "message": f"Traveler biometric matches synthetic reference record: {best_rec.holder_name} (Record #{ref_doc_num}).",
+                                "severity": "LOW",
+                                "source": "Reference"
+                            })
+
+    # Duplicate Identity check ONLY when document is provided with conflicting record
+    if effective_mode in ["FULL", "SYNTHETIC"] and doc_face_emb is not None and doc_number and doc_number != "NOT_DETECTED":
         duplicate_flag, dup_doc = check_duplicate_identity(db, doc_face_emb, doc_number)
 
     biometrics_seconds = round(time.perf_counter() - t_bio_start, 3)
@@ -209,7 +395,8 @@ async def scan_document(
         tampering_score=tampering_data["overall_tampering_score"],
         face_match_score=similarity_score,
         liveness_passed=liveness_passed,
-        duplicate_flag=duplicate_flag
+        duplicate_flag=duplicate_flag,
+        screening_mode=effective_mode
     )
     risk_seconds = round(time.perf_counter() - t_risk_start, 3)
     total_seconds = round(time.perf_counter() - t_global_start, 3)
@@ -230,7 +417,7 @@ async def scan_document(
         record_id=screening_id,
         timestamp_str=now,
         checkpoint_location=resolved_cp_name,
-        officer_id=officer_id or "",
+        officer_id=effective_officer_id or "",
         document_type=doc_type,
         document_number=doc_number or "",
         overall_risk_score=risk_summary["overall_risk_score"],
@@ -244,11 +431,11 @@ async def scan_document(
         timestamp=now,
         checkpoint_id=resolved_cp_id,
         checkpoint_location=resolved_cp_name,
-        officer_id=officer_id,
+        officer_id=effective_officer_id,
         document_type=doc_type,
         document_number=doc_number,
         holder_name=holder_name,
-        raw_document_image_path=f"/static/uploads/{os.path.basename(doc_path)}",
+        raw_document_image_path=f"/static/uploads/{os.path.basename(doc_path)}" if doc_path else "",
         raw_live_photo_path=f"/static/uploads/{os.path.basename(live_photo_path)}" if live_photo_path else "",
         tamper_heatmap_path=tampering_data.get("heatmap_url"),
         extracted_data_json=extracted_fields,
@@ -268,27 +455,28 @@ async def scan_document(
     )
     db.add(log_entry)
 
-    # 8. Create ForensicReport entry
-    forensic_rep = ForensicReport(
-        id=str(uuid.uuid4()),
-        screening_id=screening_id,
-        ela_score=tampering_data["ela_score"],
-        exif_score=tampering_data["exif_score"],
-        boundary_score=tampering_data["boundary_score"],
-        jpeg_score=tampering_data["jpeg_score"],
-        overall_tampering_score=tampering_data["overall_tampering_score"],
-        heatmap_path=tampering_data.get("heatmap_url"),
-        pipeline_version=PIPELINE_VERSION,
-        engine_metadata_json={
-            "ela_algorithm": "ELA-90% JPEG Recompression Baseline",
-            "jpeg_algorithm": "8x8 Block DCT Quantization Grid Analyzer",
-            "boundary_algorithm": "Canny Gradient Edge Discontinuity",
-            "exif_status": tampering_data.get("tampering_flags", [])
-        }
-    )
-    db.add(forensic_rep)
+    # 8. Create ForensicReport entry ONLY if document was provided
+    if doc_path:
+        forensic_rep = ForensicReport(
+            id=str(uuid.uuid4()),
+            screening_id=screening_id,
+            ela_score=tampering_data["ela_score"],
+            exif_score=tampering_data["exif_score"],
+            boundary_score=tampering_data["boundary_score"],
+            jpeg_score=tampering_data["jpeg_score"],
+            overall_tampering_score=tampering_data["overall_tampering_score"],
+            heatmap_path=tampering_data.get("heatmap_url"),
+            pipeline_version=PIPELINE_VERSION,
+            engine_metadata_json={
+                "ela_algorithm": "ELA-90% JPEG Recompression Baseline",
+                "jpeg_algorithm": "8x8 Block DCT Quantization Grid Analyzer",
+                "boundary_algorithm": "Canny Gradient Edge Discontinuity",
+                "exif_status": tampering_data.get("tampering_flags", [])
+            }
+        )
+        db.add(forensic_rep)
 
-    # Register face embedding for future duplicate identity lookups
+    # Register face embedding for future duplicate identity lookups (Document mode only)
     if doc_number and holder_name and doc_face_emb is not None and not np.all(doc_face_emb == 0):
         biometric = TravelerBiometric(
             id=str(uuid.uuid4()),
@@ -301,6 +489,14 @@ async def scan_document(
         db.add(biometric)
 
     db.commit()
+
+    # Formulate face verification status
+    if effective_mode in ["BIOMETRIC_ONLY", "DOCUMENT_ONLY"]:
+        final_similarity = None
+        final_match_status = "NOT_RUN"
+    else:
+        final_similarity = similarity_score
+        final_match_status = "MATCH" if similarity_score >= 70.0 else "REVIEW" if similarity_score >= 50.0 else "MISMATCH"
 
     return ScreeningResponse(
         screening_id=screening_id,
@@ -319,14 +515,16 @@ async def scan_document(
             "exif_flags": tampering_data.get("tampering_flags", [])
         },
         face_verification={
-            "similarity_score": similarity_score,
-            "match_status": "MATCH" if similarity_score >= 70.0 else "REVIEW" if similarity_score >= 50.0 else "MISMATCH",
+            "similarity_score": final_similarity,
+            "match_status": final_match_status,
             "engine": face_service.get_active_engine_name(),
             "liveness_passed": liveness_passed,
             "liveness_details": liveness_msg,
             "liveness_steps": liveness_steps,
             "duplicate_identity_flag": duplicate_flag,
-            "duplicate_matched_doc": dup_doc
+            "duplicate_matched_doc": dup_doc,
+            "reference_match_flag": reference_match_flag,
+            "reference_match_details": reference_match_details
         },
         risk_assessment={
             "overall_risk_score": risk_summary["overall_risk_score"],
@@ -334,7 +532,7 @@ async def scan_document(
             "flags": risk_summary["flags"],
             "components": risk_summary.get("components")
         },
-        raw_document_url=f"/static/uploads/{os.path.basename(doc_path)}",
+        raw_document_url=f"/static/uploads/{os.path.basename(doc_path)}" if doc_path else None,
         raw_live_photo_url=f"/static/uploads/{os.path.basename(live_photo_path)}" if live_photo_path else None,
         module_timings=ModuleTimings(
             ocr_seconds=ocr_seconds,
@@ -348,13 +546,18 @@ async def scan_document(
             biometric_time_ms=biometric_time_ms,
             total_time_ms=total_time_ms
         ),
-        pipeline_version=PIPELINE_VERSION
+        pipeline_version=PIPELINE_VERSION,
+        screening_mode=effective_mode,
+        scenario_key=scenario_key,
+        input_provenance=input_provenance,
+        reference_match=reference_match_details
     )
 
 @router.post("/record-decision")
 @router.post("/decision")
 def record_officer_decision(
     req: DecisionRequest,
+    current_user: Officer = Depends(screening_officer_guard),
     db: Session = Depends(get_db)
 ):
     """
@@ -369,6 +572,20 @@ def record_officer_decision(
             detail=f"Screening record '{req.screening_id}' not found."
         )
 
+    # Enforce checkpoint-level isolation for Officers and Supervisors
+    authorized_ids, authorized_names, is_unrestricted = get_authorized_checkpoint_scopes(db, current_user)
+    if not is_unrestricted:
+        cp_id = log_entry.checkpoint_id
+        cp_loc = log_entry.checkpoint_location
+        id_match = cp_id and cp_id in authorized_ids
+        name_match = cp_loc and (cp_loc in authorized_names or any(cp_loc.lower() in n.lower() for n in authorized_names))
+        if not (id_match or name_match):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access denied: personnel '{current_user.badge_id}' is not authorized to adjudicate records for checkpoint '{cp_loc or cp_id}'."
+            )
+
+    log_entry.officer_id = current_user.badge_id
     log_entry.officer_decision = req.officer_decision.upper()
     log_entry.officer_notes = req.officer_notes
 
@@ -423,7 +640,8 @@ def record_officer_decision(
 
 @router.post("/upload-document")
 async def upload_document(
-    document_file: UploadFile = File(...)
+    document_file: UploadFile = File(...),
+    current_user: Officer = Depends(screening_officer_guard)
 ):
     """
     Modular Stage 1: Ingests document image, runs preprocessing and OCR parsing,
@@ -470,13 +688,14 @@ async def upload_document(
 @router.post("/analyze-forensics")
 async def analyze_forensics(
     document_path: str = Form(None),
-    document_file: UploadFile = File(None)
+    document_file: UploadFile = File(None),
+    current_user: Officer = Depends(screening_officer_guard)
 ):
     """
     Modular Stage 2: Analyzes document image for digital manipulation (ELA, boundary edge discontinuities,
     JPEG 8x8 DCT grid, and EXIF software signatures). Generates and returns visual heatmap image URL.
     """
-    target_path = document_path
+    target_path = _sanitize_document_path(document_path) if document_path else None
     if document_file:
         target_path, _ = _validate_and_save_upload(document_file, "forensics")
 
@@ -504,6 +723,7 @@ async def verify_face(
     document_path: str = Form(None),
     live_photo: UploadFile = File(...),
     document_number: str = Form(None),
+    current_user: Officer = Depends(screening_officer_guard),
     db: Session = Depends(get_db)
 ):
     """
@@ -513,9 +733,10 @@ async def verify_face(
     live_path, live_bytes = _validate_and_save_upload(live_photo, "live")
     live_np = cv2.imdecode(np.frombuffer(live_bytes, np.uint8), cv2.IMREAD_COLOR)
 
+    safe_doc_path = _sanitize_document_path(document_path) if document_path else None
     doc_face_crop = None
-    if document_path and os.path.exists(document_path):
-        doc_np = cv2.imread(document_path)
+    if safe_doc_path and os.path.exists(safe_doc_path):
+        doc_np = cv2.imread(safe_doc_path)
         doc_face_crop = face_service.crop_face(doc_np)
 
     live_face_crop = face_service.crop_face(live_np)
@@ -528,11 +749,16 @@ async def verify_face(
         doc_emb = face_service.compute_embedding(doc_face_crop)
         duplicate_flag, dup_doc = check_duplicate_identity(db, doc_emb, document_number)
 
-    status_str = "MATCH" if similarity_score >= 70.0 else "REVIEW" if similarity_score >= 50.0 else "MISMATCH"
+    if doc_face_crop is None:
+        status_str = "NOT_RUN"
+        final_sim = None
+    else:
+        status_str = "MATCH" if similarity_score >= 70.0 else "REVIEW" if similarity_score >= 50.0 else "MISMATCH"
+        final_sim = similarity_score
 
     return {
         "status": "SUCCESS",
-        "similarity_score": similarity_score,
+        "similarity_score": final_sim,
         "match_status": status_str,
         "engine": face_service.get_active_engine_name(),
         "liveness_passed": liveness_passed,
@@ -546,7 +772,8 @@ async def verify_face(
 
 @router.post("/evaluate-risk")
 def evaluate_risk_endpoint(
-    req: EvaluateRiskRequest
+    req: EvaluateRiskRequest,
+    current_user: Officer = Depends(screening_officer_guard)
 ):
     """
     Modular Stage 4: Evaluates combined multi-signal risk breakdown.
@@ -577,10 +804,25 @@ def evaluate_risk_endpoint(
 @router.get("/history/{screening_id}")
 def get_screening_detail(
     screening_id: str,
+    current_user: Officer = Depends(screening_officer_guard),
     db: Session = Depends(get_db)
 ):
     log_entry = db.query(ScreeningLog).filter(ScreeningLog.id == screening_id).first()
     if not log_entry:
         raise HTTPException(status_code=404, detail="Screening record not found.")
+
+    # Enforce checkpoint-level isolation for Officers and Supervisors
+    authorized_ids, authorized_names, is_unrestricted = get_authorized_checkpoint_scopes(db, current_user)
+    if not is_unrestricted:
+        cp_id = log_entry.checkpoint_id
+        cp_loc = log_entry.checkpoint_location
+        id_match = cp_id and cp_id in authorized_ids
+        name_match = cp_loc and (cp_loc in authorized_names or any(cp_loc.lower() in n.lower() for n in authorized_names))
+        if not (id_match or name_match):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access denied: personnel '{current_user.badge_id}' is not authorized to inspect records for checkpoint '{cp_loc or cp_id}'."
+            )
+
     return log_entry
 

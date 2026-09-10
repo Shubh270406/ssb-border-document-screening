@@ -52,7 +52,7 @@ def verify_audit_chain(logs: List[Any]) -> Tuple[bool, str, int, Optional[str]]:
     """
     total = len(logs)
     if not logs:
-        return True, "Audit log chain is empty and valid.", 0, None
+        return True, f"Audit chain cryptographically verified ({total}/{total} blocks intact).", total, None
     
     expected_prev_hash = GENESIS_HASH
     for index, log in enumerate(logs):
@@ -95,3 +95,37 @@ def verify_audit_chain(logs: List[Any]) -> Tuple[bool, str, int, Optional[str]]:
         total,
         None
     )
+
+
+def compute_security_event_hash(
+    event_id: str,
+    timestamp_str: Any,
+    event_type: str,
+    officer_id: str,
+    checkpoint_id: str,
+    details: str,
+    prev_hash: str
+) -> str:
+    """
+    Computes a canonical SHA-256 hash linking security/auth events (LOGIN, LOGOUT, CHECKPOINT_SELECTED).
+    Never incorporates passwords, hashes, or session tokens.
+    """
+    if hasattr(timestamp_str, "strftime"):
+        norm_ts = timestamp_str.strftime("%Y-%m-%d %H:%M:%S")
+    else:
+        ts_raw = str(timestamp_str).replace("T", " ").rstrip("Z")
+        if "+" in ts_raw:
+            ts_raw = ts_raw.split("+")[0]
+        norm_ts = ts_raw.split(".")[0].strip()
+
+    payload = {
+        "event_id": str(event_id),
+        "timestamp": norm_ts,
+        "event_type": str(event_type),
+        "officer_id": str(officer_id),
+        "checkpoint_id": str(checkpoint_id or ""),
+        "details": str(details or ""),
+        "prev_hash": str(prev_hash)
+    }
+    raw_str = json.dumps(payload, sort_keys=True)
+    return hashlib.sha256(raw_str.encode("utf-8")).hexdigest()

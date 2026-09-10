@@ -22,14 +22,16 @@ class TamperingSignals(BaseModel):
     exif_flags: List[str] = []
 
 class FaceVerificationResult(BaseModel):
-    similarity_score: float = 0.0
-    match_status: str = "MATCH"  # 'MATCH', 'REVIEW', 'MISMATCH'
+    similarity_score: Optional[float] = 0.0
+    match_status: str = "MATCH"  # 'MATCH', 'REVIEW', 'MISMATCH', 'NOT_RUN', 'NOT_APPLICABLE'
     engine: str = "OpenCV-SpatialGradient-512D (Offline Fallback)"
     liveness_passed: bool = True
     liveness_details: str = "Liveness verified"
     liveness_steps: Optional[Dict[str, Any]] = None
     duplicate_identity_flag: bool = False
     duplicate_matched_doc: Optional[str] = None
+    reference_match_flag: bool = False
+    reference_match_details: Optional[Dict[str, Any]] = None
 
 
 class RiskEvaluationResult(BaseModel):
@@ -63,16 +65,20 @@ class ScreeningResponse(BaseModel):
     screening_id: str
     checkpoint_id: Optional[str] = None
     checkpoint_location: Optional[str] = None
-    document_type: str
-    extracted_fields: Dict[str, Any]
-    validation_flags: List[ValidationFlag]
+    document_type: str = "NOT_PROVIDED"
+    extracted_fields: Dict[str, Any] = {}
+    validation_flags: List[ValidationFlag] = []
     tampering: TamperingSignals
     face_verification: FaceVerificationResult
     risk_assessment: RiskEvaluationResult
-    raw_document_url: str
+    raw_document_url: Optional[str] = None
     raw_live_photo_url: Optional[str] = None
     module_timings: Optional[ModuleTimings] = None
     pipeline_version: str = "2.0.0"
+    screening_mode: str = "FULL"  # "BIOMETRIC_ONLY" | "DOCUMENT_ONLY" | "FULL" | "SYNTHETIC"
+    scenario_key: Optional[str] = None
+    input_provenance: Optional[Dict[str, Any]] = None
+    reference_match: Optional[Dict[str, Any]] = None
 
 
 from pydantic import BaseModel, model_validator

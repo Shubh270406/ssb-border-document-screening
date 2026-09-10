@@ -144,7 +144,7 @@ export default function AuditPage() {
       header: 'Officer',
       render: (log) => (
         <span className="font-mono text-xs font-semibold text-text-primary">
-          {log.officer_id || 'SSB-7741'}
+          {log.officer_id || '—'}
         </span>
       ),
     },

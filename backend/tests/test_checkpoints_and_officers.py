@@ -1,11 +1,11 @@
 import os
 import pytest
-from fastapi.testclient import TestClient
+from conftest import AuthenticatedTestClient
 from app.main import app
 from app.core.database import SessionLocal
 from app.db.models import Checkpoint, Officer, ForensicReport, ScreeningLog
 
-client = TestClient(app)
+client = AuthenticatedTestClient(app, role="ADMIN", badge_id="SSB-0001")
 SAMPLE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "sample_documents")
 
 def test_system_health_endpoint():

@@ -148,7 +148,7 @@ export default function DashboardPage({ user }) {
     <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto min-w-0">
       <PageHeader
         title="Screening Station Overview"
-        subtitle={`${user?.checkpoint_location || 'Raxaul Checkpoint Unit A'} · Active Officer: ${user?.badge_id || 'SSB-7741'}`}
+        subtitle={`${user?.checkpoint_location || 'Border Checkpoint'} · Active Officer: ${user?.badge_id || '—'}`}
         actions={
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1.5 px-2.5 py-1 bg-surface border border-border rounded text-xs text-ink-secondary">

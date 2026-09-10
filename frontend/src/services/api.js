@@ -46,9 +46,68 @@ export const api = axios.create({
   baseURL: API_BASE_URL,
 });
 
+// Attach Authorization Bearer token to all outgoing authenticated requests
+api.interceptors.request.use(
+  (config) => {
+    try {
+      const token = localStorage.getItem('ssb_token');
+      if (token && !config.headers.Authorization) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+    } catch {
+      // Graceful fallback if localStorage is disabled
+    }
+    return config;
+  },
+  (error) => Promise.reject(error)
+);
+
+// Centralized Response Interceptor: 401 unauthenticated session handling
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response && error.response.status === 401) {
+      try {
+        localStorage.removeItem('ssb_token');
+        localStorage.removeItem('ssb_officer');
+      } catch {}
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+        window.location.href = '/login';
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
 export const loginOfficer = async (badgeId, password) => {
   const response = await api.post('/auth/login', { badge_id: badgeId, password });
   return response.data;
+};
+
+export const getCurrentUser = async () => {
+  const response = await api.get('/auth/me');
+  return response.data;
+};
+
+export const switchCheckpoint = async (checkpointId, badgeId) => {
+  const response = await api.post('/auth/checkpoint', {
+    checkpoint_id: checkpointId,
+    badge_id: badgeId,
+  });
+  return response.data;
+};
+
+export const logoutOfficer = async () => {
+  try {
+    await api.post('/auth/logout');
+  } catch (e) {
+    console.warn('Backend logout recording failed:', e);
+  } finally {
+    try {
+      localStorage.removeItem('ssb_token');
+      localStorage.removeItem('ssb_officer');
+    } catch {}
+  }
 };
 
 export const getSystemStatus = async () => {

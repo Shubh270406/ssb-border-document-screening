@@ -4,10 +4,10 @@ import time
 import pytest
 import numpy as np
 import cv2
-from fastapi.testclient import TestClient
+from conftest import AuthenticatedTestClient
 from app.main import app
 
-client = TestClient(app)
+client = AuthenticatedTestClient(app, role="ADMIN", badge_id="SSB-0001")
 SAMPLE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "sample_documents")
 
 def generate_test_doc_image(text_header="PASSPORT REPUBLIC OF INDIA", doc_num="K1234567", name="SHUBHAM SURAJ SINGH"):

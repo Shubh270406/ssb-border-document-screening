@@ -23,9 +23,7 @@ export default function TopBar({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const isSupervisor = user?.role === 'SUPERVISOR' || user?.role === 'ADMIN';
-
-  // Extract initials
+  // Extract initials dynamically from authenticated user
   const initials = user?.full_name
     ? user.full_name
         .split(' ')
@@ -33,18 +31,31 @@ export default function TopBar({
         .slice(0, 2)
         .join('')
         .toUpperCase()
-    : 'RS';
+    : 'SSB';
 
-  const cpLabel =
-    selectedCheckpoint?.checkpoint_code ||
-    selectedCheckpoint?.name ||
-    user?.checkpoint_location ||
-    'CHECKPOINT 04';
+  // Determine authorized checkpoints for this personnel
+  let authorizedCheckpoints = checkpoints;
+  if (user?.role !== 'ADMIN' && Array.isArray(user?.assigned_checkpoints) && user.assigned_checkpoints.length > 0) {
+    const assignedIdsOrCodes = new Set(
+      user.assigned_checkpoints.map((cp) => (typeof cp === 'string' ? cp : cp.checkpoint_code || cp.id))
+    );
+    const filtered = checkpoints.filter(
+      (cp) => assignedIdsOrCodes.has(cp.id) || assignedIdsOrCodes.has(cp.checkpoint_code)
+    );
+    if (filtered.length > 0) {
+      authorizedCheckpoints = filtered;
+    } else if (typeof user.assigned_checkpoints[0] === 'object') {
+      authorizedCheckpoints = user.assigned_checkpoints;
+    }
+  }
+
+  const activeCpCode = selectedCheckpoint?.checkpoint_code || user?.checkpoint_id || '';
+  const activeCpName = selectedCheckpoint?.name || user?.checkpoint_location || 'Assigned Terminal';
 
   return (
     <header className="w-full min-w-0 h-14 bg-surface border-b border-border px-3 sm:px-6 flex items-center justify-between sticky top-0 z-30 select-none max-w-full">
       {/* Left: Mobile Nav Toggle + Wordmark + Checkpoint */}
-      <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         {/* Mobile menu button (<768px) */}
         <button
           type="button"
@@ -57,32 +68,48 @@ export default function TopBar({
 
         {/* Wordmark (small, medium-weight, operational) */}
         <div className="flex items-baseline gap-2 min-w-0">
-          <span className="font-semibold text-sm tracking-wider text-ink uppercase shrink-0">
+          <span className="font-bold text-sm tracking-wider text-ink uppercase shrink-0">
             ECLIPSE
           </span>
-          <span className="hidden sm:inline-block w-px h-3 bg-border-strong self-center shrink-0" />
-          <span className="text-xs font-mono-code text-ink-secondary truncate max-w-[85px] sm:max-w-[280px]">
-            {cpLabel}
+          <span className="text-[10px] bg-accent/10 text-accent font-mono px-1.5 py-0.5 rounded border border-accent/20 hidden sm:inline-block shrink-0">
+            SSB
           </span>
         </div>
 
-        {/* Supervisor Checkpoint Switcher if multiple available */}
-        {isSupervisor && checkpoints.length > 1 && (
-          <div className="hidden lg:flex items-center ml-1">
-            <select
-              value={selectedCheckpoint?.id || ''}
-              onChange={onCheckpointChange}
-              className="h-7 text-xs bg-surface-alt border border-border rounded-sm px-2 text-ink font-medium cursor-pointer focus-visible:ring-1 focus-visible:ring-accent"
-              title="Switch Checkpoint Location"
-            >
-              {checkpoints.map((cp) => (
-                <option key={cp.id} value={cp.id}>
-                  {cp.checkpoint_code ? `${cp.checkpoint_code} — ${cp.name}` : cp.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        {/* Active Checkpoint Display & Multi-Terminal Switcher */}
+        <div className="flex items-center gap-1.5 min-w-0 sm:ml-2 sm:pl-3 sm:border-l sm:border-border">
+          {authorizedCheckpoints.length > 1 ? (
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="hidden xl:inline-block text-[10px] font-bold tracking-wider text-ink-tertiary uppercase shrink-0">
+                ACTIVE CHECKPOINT:
+              </span>
+              <select
+                value={selectedCheckpoint?.id || selectedCheckpoint?.checkpoint_code || ''}
+                onChange={onCheckpointChange}
+                className="h-7 text-xs bg-surface-alt hover:bg-surface border border-border rounded px-2 py-0.5 text-ink font-mono font-medium cursor-pointer focus-visible:ring-1 focus-visible:ring-accent transition-colors max-w-[110px] xs:max-w-[150px] sm:max-w-[280px] truncate"
+                title="Switch Operational Checkpoint Terminal"
+              >
+                {authorizedCheckpoints.map((cp) => {
+                  const val = cp.id || cp.checkpoint_code;
+                  const label = cp.checkpoint_code ? `${cp.checkpoint_code} — ${cp.name}` : cp.name;
+                  return (
+                    <option key={val} value={val}>
+                      {label}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          ) : (
+            <div className="text-xs font-mono text-ink-secondary truncate max-w-[110px] xs:max-w-[150px] sm:max-w-[340px]">
+              <span className="hidden xl:inline-block text-[10px] font-bold text-ink-tertiary uppercase mr-1">
+                ACTIVE CHECKPOINT:
+              </span>
+              <strong className="text-ink">{activeCpCode}</strong>
+              <span className="hidden sm:inline"> — {activeCpName}</span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Right: Subsystem Status + Officer Profile Dropdown */}
@@ -115,10 +142,10 @@ export default function TopBar({
 
               <div className="hidden sm:block leading-tight text-left">
                 <div className="text-xs font-medium text-ink truncate max-w-[130px]">
-                  {user.full_name || 'Inspector R. Sharma'}
+                  {user.full_name || 'Personnel'}
                 </div>
                 <div className="text-[10.5px] font-mono-code text-ink-secondary">
-                  {user.badge_id || 'SSB-7741'}
+                  {user.badge_id || ''}
                 </div>
               </div>
 
@@ -129,10 +156,10 @@ export default function TopBar({
             {dropdownOpen && (
               <div className="absolute right-0 mt-1 w-56 bg-surface border border-border rounded shadow-md py-1.5 z-50 animate-in fade-in duration-100">
                 <div className="px-3 py-2 border-b border-border">
-                  <div className="text-xs font-semibold text-ink">{user.full_name || 'Officer'}</div>
-                  <div className="text-[11px] font-mono-code text-ink-secondary">Badge: {user.badge_id || 'SSB-7741'}</div>
+                  <div className="text-xs font-semibold text-ink">{user.full_name || 'Personnel'}</div>
+                  <div className="text-[11px] font-mono-code text-ink-secondary">Badge: {user.badge_id || ''}</div>
                   <div className="text-[10.5px] text-ink-secondary uppercase tracking-[0.04em] mt-0.5 font-semibold text-accent">
-                    Role: {user.role || 'OFFICER'}
+                    Role: {user.role || ''}
                   </div>
                 </div>
 

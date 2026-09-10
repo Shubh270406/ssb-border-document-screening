@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Shield, KeyRound } from 'lucide-react';
 import { loginOfficer, getCheckpoints } from '../services/api';
 import Button from '../components/ui/Button';
 
 export default function LoginPage({ setUser }) {
   const [badgeId, setBadgeId] = useState('SSB-7741');
-  const [password, setPassword] = useState('officer123');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [checkpoint, setCheckpoint] = useState('Raxaul Checkpoint Unit A');
   const [checkpointsList, setCheckpointsList] = useState([]);
   const [error, setError] = useState('');
@@ -35,9 +36,18 @@ export default function LoginPage({ setUser }) {
   const handleLogin = async (e) => {
     e.preventDefault();
     setError('');
+
+    if (!password) {
+      setError('Password is required for station authentication.');
+      return;
+    }
+
     setLoading(true);
     try {
-      const data = await loginOfficer(badgeId, password);
+      const data = await loginOfficer(badgeId.trim().toUpperCase(), password);
+      if (data.access_token) {
+        localStorage.setItem('ssb_token', data.access_token);
+      }
       const userProfile = {
         ...data.user,
         checkpoint_location: checkpoint || data.user.checkpoint_location || 'Raxaul Checkpoint Unit A',
@@ -52,10 +62,10 @@ export default function LoginPage({ setUser }) {
     }
   };
 
-  const setDemoAccount = (badge, pass, loc) => {
+  const selectBadgeOnly = (badge, loc) => {
     setBadgeId(badge);
-    setPassword(pass);
     if (loc) setCheckpoint(loc);
+    setError('');
   };
 
   return (
@@ -76,8 +86,9 @@ export default function LoginPage({ setUser }) {
         </div>
 
         {error && (
-          <div className="p-3 bg-red-50 border border-red-200 rounded text-xs text-danger mb-4">
-            {error}
+          <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded text-xs text-danger mb-4 flex items-center gap-2">
+            <Shield className="w-4 h-4 shrink-0 text-danger" />
+            <span>{error}</span>
           </div>
         )}
 
@@ -97,17 +108,30 @@ export default function LoginPage({ setUser }) {
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-ink-secondary mb-1">
-              Access Password
-            </label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full p-2 text-xs border border-border rounded bg-surface text-ink outline-none focus:border-accent font-mono"
-            />
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-[11px] font-semibold text-ink-secondary">
+                Access Password
+              </label>
+              <span className="text-[10px] text-ink-tertiary">Required for terminal entry</span>
+            </div>
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter officer password"
+                className="w-full p-2 pr-9 text-xs border border-border rounded bg-surface text-ink outline-none focus:border-accent font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-tertiary hover:text-ink transition-colors"
+                title={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
 
           <div>
@@ -141,36 +165,92 @@ export default function LoginPage({ setUser }) {
           </div>
         </form>
 
-        {/* Demo Fast-Login Profiles */}
+        {/* Demo Fast-Select Personnel Profiles */}
         <div className="mt-6 pt-4 border-t border-border">
-          <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider mb-2 text-center">
-            Calibrated Demonstration Credentials
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
+              Synthetic Demo Profiles (Evaluation Only)
+            </span>
+            <span className="text-[10px] text-accent font-mono">Select demo profile</span>
           </div>
 
-          <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-1 gap-1.5 mb-3">
             <button
               type="button"
-              onClick={() => setDemoAccount('SSB-7741', 'officer123', 'Raxaul Checkpoint Unit A')}
-              className="p-2.5 border border-border rounded bg-surface-alt hover:bg-border/30 text-left transition-colors flex items-center justify-between text-xs"
+              onClick={() => selectBadgeOnly('SSB-7741', 'Raxaul Checkpoint Unit A')}
+              className={`p-2 border rounded text-left transition-all flex items-center justify-between text-xs ${
+                badgeId === 'SSB-7741'
+                  ? 'border-accent bg-accent/5 font-medium'
+                  : 'border-border bg-surface-alt hover:bg-border/30'
+              }`}
             >
               <div>
-                <strong className="text-ink">Inspector R. K. Sharma</strong>
-                <span className="text-ink-tertiary ml-1.5">(Inspection Officer)</span>
+                <span className="text-ink font-semibold">Inspector R. K. Sharma</span>
+                <span className="text-ink-tertiary ml-1.5 text-[10px]">(Officer · Raxaul)</span>
               </div>
-              <span className="font-mono text-[11px] text-ink-tertiary">SSB-7741</span>
+              <span className="font-mono text-[10px] bg-surface px-1.5 py-0.5 rounded border border-border text-ink-secondary">SSB-7741</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setDemoAccount('SSB-8890', 'super123', 'Raxaul Checkpoint Unit A')}
-              className="p-2.5 border border-border rounded bg-surface-alt hover:bg-border/30 text-left transition-colors flex items-center justify-between text-xs"
+              onClick={() => selectBadgeOnly('SSB-1002', 'Raniganj Integrated Checkpost')}
+              className={`p-2 border rounded text-left transition-all flex items-center justify-between text-xs ${
+                badgeId === 'SSB-1002'
+                  ? 'border-accent bg-accent/5 font-medium'
+                  : 'border-border bg-surface-alt hover:bg-border/30'
+              }`}
             >
               <div>
-                <strong className="text-ink">Deputy Commandant A. Verma</strong>
-                <span className="text-ink-tertiary ml-1.5">(Supervisor)</span>
+                <span className="text-ink font-semibold">Asst. Commandant A. Verma</span>
+                <span className="text-ink-tertiary ml-1.5 text-[10px]">(Supervisor · Raniganj)</span>
               </div>
-              <span className="font-mono text-[11px] text-ink-tertiary">SSB-8890</span>
+              <span className="font-mono text-[10px] bg-surface px-1.5 py-0.5 rounded border border-border text-ink-secondary">SSB-1002</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => selectBadgeOnly('SSB-5099', 'Panitanki Land Port Unit')}
+              className={`p-2 border rounded text-left transition-all flex items-center justify-between text-xs ${
+                badgeId === 'SSB-5099'
+                  ? 'border-accent bg-accent/5 font-medium'
+                  : 'border-border bg-surface-alt hover:bg-border/30'
+              }`}
+            >
+              <div>
+                <span className="text-ink font-semibold">Senior Analyst P. Singh</span>
+                <span className="text-ink-tertiary ml-1.5 text-[10px]">(Analyst · Panitanki)</span>
+              </div>
+              <span className="font-mono text-[10px] bg-surface px-1.5 py-0.5 rounded border border-border text-ink-secondary">SSB-5099</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => selectBadgeOnly('SSB-0001', 'Raxaul Checkpoint Unit A')}
+              className={`p-2 border rounded text-left transition-all flex items-center justify-between text-xs ${
+                badgeId === 'SSB-0001'
+                  ? 'border-accent bg-accent/5 font-medium'
+                  : 'border-border bg-surface-alt hover:bg-border/30'
+              }`}
+            >
+              <div>
+                <span className="text-ink font-semibold">Commandant M. S. Rawat</span>
+                <span className="text-ink-tertiary ml-1.5 text-[10px]">(Admin · Multi-CP Grid)</span>
+              </div>
+              <span className="font-mono text-[10px] bg-surface px-1.5 py-0.5 rounded border border-border text-ink-secondary">SSB-0001</span>
+            </button>
+          </div>
+
+          <div className="p-2 rounded bg-surface-subtle border border-border/80 text-[10px] text-ink-tertiary space-y-1">
+            <div className="font-semibold text-ink-secondary flex items-center gap-1">
+              <KeyRound className="w-3 h-3 text-accent" />
+              <span>Reference Passwords:</span>
+            </div>
+            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 font-mono text-[10px]">
+              <div>Officer: <span className="text-ink font-semibold">officer123</span></div>
+              <div>Supervisor: <span className="text-ink font-semibold">super123</span></div>
+              <div>Analyst: <span className="text-ink font-semibold">analyst123</span></div>
+              <div>Admin: <span className="text-ink font-semibold">admin123</span></div>
+            </div>
           </div>
         </div>
       </div>

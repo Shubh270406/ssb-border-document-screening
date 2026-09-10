@@ -192,7 +192,7 @@ export default function ReviewsQueuePage() {
       label: 'OFFICER',
       render: (log) => (
         <span className="font-mono-code text-ink-secondary text-[11px]">
-          {log.officer_id || 'SSB-7741'}
+          {log.officer_id || '—'}
         </span>
       ),
     },

@@ -1,9 +1,9 @@
 import os
 import pytest
-from fastapi.testclient import TestClient
+from conftest import AuthenticatedTestClient
 from app.main import app
 
-client = TestClient(app)
+client = AuthenticatedTestClient(app, role="ADMIN", badge_id="SSB-0001")
 SAMPLE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "sample_documents")
 
 def test_scenario_1_genuine_passport():

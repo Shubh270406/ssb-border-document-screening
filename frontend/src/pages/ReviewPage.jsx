@@ -5,16 +5,14 @@ import {
   AlertTriangle,
   CheckCircle2,
   Lock,
-  Eye,
-  EyeOff,
-  ScanLine,
   ShieldAlert,
   Copy,
   Check,
+  Printer,
+  FileText,
 } from 'lucide-react';
 import { submitDecision, getAuditLogs, getAuditLogById } from '../services/api';
 import PageHeader from '../components/PageHeader';
-import DocumentViewer from '../components/DocumentViewer';
 import BiometricComparison from '../components/BiometricComparison';
 import VerificationPipeline from '../components/VerificationPipeline';
 import RiskGauge from '../components/RiskGauge';
@@ -35,23 +33,12 @@ export default function ReviewPage({ user }) {
   const [confirmedHash, setConfirmedHash] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [unmaskDocNumber, setUnmaskDocNumber] = useState(false);
   const [copiedHash, setCopiedHash] = useState(false);
-
-  const maskDocNumber = (num, type) => {
-    if (!num || num === 'NOT_DETECTED') return '—';
-    if (unmaskDocNumber) return num;
-    const clean = String(num).replace(/\s|-/g, '').toUpperCase();
-    if (type === 'AADHAAR' || clean.length === 12) return `XXXX XXXX ${clean.slice(-4)}`;
-    if (type === 'PASSPORT' || (clean.length === 8 && clean[0].match(/[A-Z]/))) return `${clean[0]}*****${clean.slice(-2)}`;
-    if (clean.startsWith('DL') || clean.length >= 10) return `${clean.slice(0, 4)}****${clean.slice(-4)}`;
-    return clean.length > 4 ? `${clean.slice(0, 2)}****${clean.slice(-2)}` : '****';
-  };
 
   const populateScreeningFromRecord = (record) => {
     setScreening({
       screening_id: record.id,
-      document_type: record.document_type || 'PASSPORT',
+      document_type: record.document_type || 'NOT_PROVIDED',
       extracted_fields: record.extracted_data_json || {},
       validation_flags: record.validation_flags_json || [],
       tampering: {
@@ -161,9 +148,14 @@ export default function ReviewPage({ user }) {
   }
 
   const ocr = screening.extracted_fields || {};
-  const extractedName = ocr.name?.value || ocr.name || `${ocr.surname?.value || ''} ${ocr.given_names?.value || ''}`.trim() || 'TRAVELER';
-  const docType = screening.document_type || 'PASSPORT';
-  const extractedDocNum = ocr.passport_number?.value || ocr.aadhaar_number?.value || ocr.licence_number?.value || screening.document_number || '—';
+  const hasDoc = Boolean(screening.document_type && screening.document_type !== 'NOT_PROVIDED');
+  const docType = hasDoc ? screening.document_type : 'NOT PROVIDED';
+  const extractedName = hasDoc
+    ? (ocr.name?.value || ocr.name || `${ocr.surname?.value || ''} ${ocr.given_names?.value || ''}`.trim() || 'TRAVELER')
+    : (screening.reference_match?.reference_holder_name ? `${screening.reference_match.reference_holder_name} (Reference Match)` : 'NOT AVAILABLE');
+  const extractedDocNum = hasDoc
+    ? (ocr.passport_number?.value || ocr.aadhaar_number?.value || ocr.licence_number?.value || screening.document_number || '—')
+    : 'NOT AVAILABLE';
   const risk = screening.risk_assessment || {};
 
   return (
@@ -171,7 +163,7 @@ export default function ReviewPage({ user }) {
       {/* 1. Header Toolbar */}
       <PageHeader
         title="Adjudication Workstation"
-        subtitle={`Case Record: ${screening.checkpoint_location || user?.checkpoint_location || 'Raxaul Checkpoint Unit A'} · Active Officer: ${user?.badge_id || 'SSB-7741'}`}
+        subtitle={`Case Record: ${screening.checkpoint_location || user?.checkpoint_location || 'Border Checkpoint'} · Active Officer: ${user?.badge_id || '—'}`}
         breadcrumbs={[
           <Link key="queue" to="/reviews" className="hover:text-ink transition-colors">
             Review Queue
@@ -190,12 +182,14 @@ export default function ReviewPage({ user }) {
                 Back to Queue
               </Button>
             </Link>
-
-            <Link to="/screening">
-              <Button variant="primary" size="sm" icon={ScanLine}>
-                + New Screening
-              </Button>
-            </Link>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={Printer}
+              onClick={() => window.print()}
+            >
+              Export Report
+            </Button>
           </div>
         }
       />
@@ -211,49 +205,86 @@ export default function ReviewPage({ user }) {
         </div>
       )}
 
-      {/* 3-COLUMN WORKSTATION LAYOUT */}
-      <div className="workstation-grid">
-        {/* COLUMN 1 (LEFT): DOCUMENT EVIDENCE VIEWER */}
-        <div className="flex flex-col gap-3 min-w-0">
-          <DocumentViewer
-            rawDocumentUrl={screening.raw_document_url}
-            tampering={screening.tampering}
-            documentType={docType}
-            documentNumber={extractedDocNum}
-          />
-        </div>
-
-        {/* COLUMN 2 (CENTER): IDENTITY PROFILE & VERIFICATION PIPELINE */}
-        <div className="flex flex-col gap-4 min-w-0">
-          {/* Identity Profile Card */}
-          <Panel variant="bordered" density="compact" className="bg-surface">
-            <div className="flex items-baseline justify-between border-b border-border pb-2 mb-3">
-              <div>
-                <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider">
-                  Declared Identity Profile
+      {/* 2. Three-Column Adjudication Grid */}
+      <div className="workstation-3col-grid grid grid-cols-1 lg:grid-cols-12 gap-5 mt-5 items-start">
+        {/* COLUMN 1 (LEFT): PHYSICAL EVIDENCE & HEATMAP VIEWER */}
+        <div className="workstation-evidence-col flex flex-col gap-4 min-w-0">
+          <Panel
+            title="Ingested Identity Artifact"
+            badge={<span className="font-mono-code text-[11px] uppercase text-ink-secondary">{docType}</span>}
+          >
+            <div className="bg-canvas border border-border rounded-sm p-2 flex items-center justify-center min-h-[260px] overflow-hidden">
+              {hasDoc && screening.raw_document_url ? (
+                <img
+                  src={resolveAssetUrl(screening.raw_document_url)}
+                  alt="Original Document"
+                  className="max-h-72 max-w-full object-contain rounded-sm"
+                />
+              ) : (
+                <div className="text-center p-6 text-ink-tertiary">
+                  <FileText className="w-10 h-10 mx-auto opacity-30 mb-2" />
+                  <div className="text-xs font-semibold text-ink-secondary uppercase tracking-wider">
+                    Document Evidence: NOT PROVIDED
+                  </div>
+                  <div className="text-[11px] mt-1">
+                    Screening executed with traveler biometric capture only.
+                  </div>
                 </div>
-                <div className="text-base font-bold text-ink tracking-tight mt-0.5">
-                  {extractedName}
+              )}
+            </div>
+          </Panel>
+
+          {/* Forensic Heatmap Panel */}
+          {hasDoc && screening.tampering?.heatmap_url && (
+            <Panel
+              title="Forensic Splicing Heatmap"
+              badge={<span className="font-mono-code text-[11px] text-danger font-semibold">ELA / BOUNDARY</span>}
+            >
+              <div className="bg-canvas border border-border rounded-sm p-2 flex flex-col items-center gap-2">
+                <img
+                  src={resolveAssetUrl(screening.tampering.heatmap_url)}
+                  alt="Tamper Heatmap"
+                  className="max-h-56 max-w-full object-contain rounded-sm"
+                />
+                <div className="text-[11px] text-ink-tertiary text-center">
+                  Gradient high-energy anomalies highlight spatial manipulation
                 </div>
               </div>
+            </Panel>
+          )}
+        </div>
 
-              <button
-                onClick={() => setUnmaskDocNumber(!unmaskDocNumber)}
-                className="flex items-center gap-1.5 px-2 py-1 bg-surface-alt border border-border rounded text-[11px] text-ink-secondary hover:bg-border/20 transition-colors"
-              >
-                {unmaskDocNumber ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3 text-ink-tertiary" />}
-                <span>{unmaskDocNumber ? 'Mask ID' : 'Unmask'}</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
+        {/* COLUMN 2 (CENTER): DECLARED DATA & LIVE BIOMETRIC COMPARISON */}
+        <div className="workstation-identity-col flex flex-col gap-4 min-w-0">
+          {/* Declared Identity Card */}
+          <Panel
+            title="Declared Identity Attributes"
+            badge={
+              <span className="font-mono-code text-[11px] text-ink-secondary">
+                {hasDoc ? 'SUBSTRATE EXTRACTION' : 'BIOMETRIC ONLY'}
+              </span>
+            }
+          >
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
               <div>
                 <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
-                  {docType} Number
+                  Document Type
                 </span>
-                <strong className="font-mono text-ink">
-                  {maskDocNumber(extractedDocNum, docType)}
-                </strong>
+                <strong className="text-ink font-semibold">{docType}</strong>
+              </div>
+
+              <div>
+                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
+                  Document Number
+                </span>
+                <strong className="font-mono text-ink font-semibold">{extractedDocNum}</strong>
+              </div>
+
+              <div>
+                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
+                  Declared Bearer
+                </span>
+                <strong className="text-ink font-semibold truncate block">{extractedName}</strong>
               </div>
 
               <div>
@@ -261,7 +292,7 @@ export default function ReviewPage({ user }) {
                   Date of Birth
                 </span>
                 <strong className="font-mono text-ink">
-                  {ocr.dob?.value || ocr.dob || '—'}
+                  {hasDoc ? (ocr.date_of_birth?.value || ocr.date_of_birth || ocr.dob?.value || '—') : 'NOT AVAILABLE'}
                 </strong>
               </div>
 
@@ -270,7 +301,7 @@ export default function ReviewPage({ user }) {
                   Nationality
                 </span>
                 <strong className="text-ink">
-                  {ocr.nationality?.value || ocr.nationality || 'IND'}
+                  {hasDoc ? (ocr.nationality?.value || ocr.nationality || 'IND') : 'NOT AVAILABLE'}
                 </strong>
               </div>
 
@@ -279,7 +310,7 @@ export default function ReviewPage({ user }) {
                   Gender
                 </span>
                 <strong className="text-ink">
-                  {ocr.gender?.value || ocr.gender || ocr.sex?.value || '—'}
+                  {hasDoc ? (ocr.gender?.value || ocr.gender || ocr.sex?.value || '—') : 'NOT AVAILABLE'}
                 </strong>
               </div>
 
@@ -288,7 +319,7 @@ export default function ReviewPage({ user }) {
                   Expiry Date
                 </span>
                 <strong className="font-mono text-ink">
-                  {ocr.expiry_date?.value || ocr.expiry_date || '—'}
+                  {hasDoc ? (ocr.expiry_date?.value || ocr.expiry_date || '—') : 'NOT AVAILABLE'}
                 </strong>
               </div>
 
@@ -297,7 +328,7 @@ export default function ReviewPage({ user }) {
                   Issuing Authority
                 </span>
                 <strong className="text-ink text-[11px]">
-                  {docType === 'AADHAAR' ? 'Govt of India (UIDAI)' : 'Regional Passport Office'}
+                  {!hasDoc ? 'NOT APPLICABLE' : (docType === 'AADHAAR' ? 'Govt of India (UIDAI)' : docType === 'DRIVING_LICENCE' ? 'State Transport Authority' : 'Regional Passport Office')}
                 </strong>
               </div>
             </div>
@@ -312,6 +343,9 @@ export default function ReviewPage({ user }) {
             engine={screening.face_verification?.engine}
             duplicateFlag={screening.face_verification?.duplicate_identity_flag}
             duplicateMatchedDoc={screening.face_verification?.duplicate_matched_doc}
+            referenceMatchFlag={screening.face_verification?.reference_match_flag}
+            referenceMatchDetails={screening.face_verification?.reference_match_details}
+            screeningMode={screening.screening_mode || (hasDoc ? 'FULL' : 'BIOMETRIC_ONLY')}
             extractedName={extractedName}
           />
 

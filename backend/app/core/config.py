@@ -33,9 +33,17 @@ AI_INFERENCE_MODE = "LOCAL / OFFLINE"
 RUNTIME_DB_PATH = RUNTIME_DATA_DIR / "sih_screening.db"
 TEMPLATE_DB_PATH = STATIC_DATA_DIR / "sih_screening.db"
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{RUNTIME_DB_PATH}")
-SECRET_KEY = os.getenv("SECRET_KEY", "sih2026-ssb-secure-secret-key-change-in-prod")
+DEFAULT_DEV_SECRET = "sih2026-ssb-secure-secret-key-change-in-prod"
+SECRET_KEY = os.getenv("JWT_SECRET_KEY", os.getenv("SECRET_KEY", DEFAULT_DEV_SECRET))
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 12 # 12 hours for checkpoint duty shift
+ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 8 # 8 hours for checkpoint duty shift
+
+if SECRET_KEY == DEFAULT_DEV_SECRET and (os.getenv("VERCEL") or os.getenv("ENV_PROFILE") == "production"):
+    import logging
+    logging.getLogger("uvicorn.error").warning(
+        "CRITICAL SECURITY WARNING: Default insecure JWT secret key detected in production environment! "
+        "Set JWT_SECRET_KEY in server environment variables immediately."
+    )
 
 # Upload Security Constraints
 # Vercel's edge gateway enforces a strict 4.5MB request payload limit.

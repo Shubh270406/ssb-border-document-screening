@@ -1,16 +1,33 @@
 import csv
 import io
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import List, Optional, Tuple, Set
 from fastapi import APIRouter, Depends, Query, HTTPException, Response, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.db.models import ScreeningLog
+from app.db.models import ScreeningLog, Officer, Checkpoint
 from app.core.security import mask_document_number, mask_name
 from app.core.audit_chain import verify_audit_chain
 from app.schemas.audit import ScreeningLogResponse, AuditChainVerificationResponse
+from app.api.deps import get_current_user, require_roles
+from app.api.v1.endpoints.auth import resolve_officer_checkpoints
 
 router = APIRouter()
+
+def get_authorized_checkpoint_scopes(db: Session, officer: Officer) -> Tuple[Set[str], Set[str], bool]:
+    """
+    Returns (authorized_ids, authorized_names, is_unrestricted).
+    ADMIN and ANALYST roles have border-wide unrestricted clearance.
+    OFFICER and SUPERVISOR roles are scoped to their assigned checkpoints.
+    """
+    if officer.role in ["ADMIN", "ANALYST"]:
+        return set(), set(), True
+    
+    cps = resolve_officer_checkpoints(db, officer)
+    authorized_ids = {c["id"] for c in cps} | {c["checkpoint_code"] for c in cps}
+    authorized_names = {c["name"] for c in cps}
+    return authorized_ids, authorized_names, False
+
 
 @router.get("/logs", response_model=List[ScreeningLogResponse])
 def get_audit_logs(
@@ -23,14 +40,37 @@ def get_audit_logs(
     date_from: Optional[str] = Query(None),
     date_to: Optional[str] = Query(None),
     limit: int = 50,
+    current_user: Officer = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
     Returns screening logs with masked sensitive document numbers and PII by default.
     Maintains cryptographic integrity while safeguarding personal identity data.
-    Supports filtering by checkpoint, risk level, officer, decision, and date range.
+    Enforces checkpoint-level isolation for Officers and Supervisors.
     """
+    authorized_ids, authorized_names, is_unrestricted = get_authorized_checkpoint_scopes(db, current_user)
+
+    # Checkpoint isolation enforcement
+    if not is_unrestricted:
+        if checkpoint_id and checkpoint_id not in authorized_ids:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access denied: personnel '{current_user.badge_id}' is not authorized to inspect records for checkpoint '{checkpoint_id}'."
+            )
+        if checkpoint_location and checkpoint_location not in authorized_names and not any(checkpoint_location.lower() in name.lower() for name in authorized_names):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access denied: personnel '{current_user.badge_id}' is not authorized to inspect records for checkpoint '{checkpoint_location}'."
+            )
+
     query = db.query(ScreeningLog)
+
+    # Automatically scope to authorized checkpoints if no specific checkpoint requested
+    if not is_unrestricted and not checkpoint_id and not checkpoint_location:
+        query = query.filter(
+            (ScreeningLog.checkpoint_id.in_(authorized_ids)) |
+            (ScreeningLog.checkpoint_location.in_(authorized_names))
+        )
 
     if risk_level:
         query = query.filter(ScreeningLog.risk_level == risk_level.upper())
@@ -63,10 +103,16 @@ def get_audit_logs(
     logs = query.order_by(ScreeningLog.timestamp.desc()).limit(limit).all()
     return logs
 
+
 @router.get("/logs/{log_id}", response_model=ScreeningLogResponse)
-def get_audit_log_by_id(log_id: str, db: Session = Depends(get_db)):
+def get_audit_log_by_id(
+    log_id: str,
+    current_user: Officer = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
     """
     Returns a single audit screening record by ID with masked PII.
+    Enforces checkpoint isolation boundary for the requesting officer.
     """
     log = db.query(ScreeningLog).filter(ScreeningLog.id == log_id).first()
     if not log:
@@ -74,7 +120,21 @@ def get_audit_log_by_id(log_id: str, db: Session = Depends(get_db)):
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Screening audit log '{log_id}' not found."
         )
+
+    authorized_ids, authorized_names, is_unrestricted = get_authorized_checkpoint_scopes(db, current_user)
+    if not is_unrestricted:
+        is_scoped = (
+            (log.checkpoint_id and log.checkpoint_id in authorized_ids) or
+            (log.checkpoint_location and log.checkpoint_location in authorized_names)
+        )
+        if not is_scoped:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access denied: screening record '{log_id}' belongs to an unauthorized checkpoint boundary."
+            )
+
     return log
+
 
 @router.get("/export")
 @router.get("/export/csv")
@@ -87,13 +147,31 @@ def export_audit_logs_csv(
     decision: Optional[str] = Query(None),
     date_from: Optional[str] = Query(None),
     date_to: Optional[str] = Query(None),
+    current_user: Officer = Depends(require_roles(["SUPERVISOR", "ANALYST", "ADMIN"])),
     db: Session = Depends(get_db)
 ):
     """
     Exports supervisor-safe screening logs as a CSV file attachment.
     All document numbers and names are masked to prevent PII leakage.
+    Restricted to SUPERVISOR, ANALYST, and ADMIN personnel.
     """
+    authorized_ids, authorized_names, is_unrestricted = get_authorized_checkpoint_scopes(db, current_user)
+
+    if not is_unrestricted:
+        if checkpoint_id and checkpoint_id not in authorized_ids:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access denied: not authorized to export records for checkpoint '{checkpoint_id}'."
+            )
+
     query = db.query(ScreeningLog)
+
+    if not is_unrestricted and not checkpoint_id and not checkpoint_location:
+        query = query.filter(
+            (ScreeningLog.checkpoint_id.in_(authorized_ids)) |
+            (ScreeningLog.checkpoint_location.in_(authorized_names))
+        )
+
     if risk_level:
         query = query.filter(ScreeningLog.risk_level == risk_level.upper())
     if officer_id:
@@ -151,8 +229,8 @@ def export_audit_logs_csv(
 
         writer.writerow([
             log.timestamp.isoformat() if log.timestamp else "",
-            log.checkpoint_location or "Raxaul Checkpoint",
-            log.officer_id or "SSB-7741",
+            log.checkpoint_location or "",
+            log.officer_id or "",
             log.document_type or "UNKNOWN",
             masked_doc,
             f"{log.overall_risk_score:.1f}" if log.overall_risk_score is not None else "0.0",
@@ -173,11 +251,16 @@ def export_audit_logs_csv(
         }
     )
 
+
 @router.get("/verify-chain", response_model=AuditChainVerificationResponse)
-def verify_log_integrity(db: Session = Depends(get_db)):
+def verify_log_integrity(
+    current_user: Officer = Depends(require_roles(["SUPERVISOR", "ANALYST", "ADMIN"])),
+    db: Session = Depends(get_db)
+):
     """
     Verifies full SHA-256 cryptographic provenance and linkage of all screening logs.
     Detects record tampering, hash alterations, deletions, and link breakages.
+    Restricted to SUPERVISOR, ANALYST, and ADMIN personnel.
     """
     logs = db.query(ScreeningLog).order_by(ScreeningLog.timestamp.asc()).all()
     is_valid, msg, total_records, first_invalid_id = verify_audit_chain(logs)
@@ -193,3 +276,4 @@ def verify_log_integrity(db: Session = Depends(get_db)):
         first_invalid_record_id=first_invalid_id,
         message=msg
     )
+

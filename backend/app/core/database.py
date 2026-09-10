@@ -63,11 +63,37 @@ def get_db_type() -> str:
     return "sqlite" if "sqlite" in db_url.lower() else "postgresql"
 
 def check_db_connection(db_session=None) -> tuple[bool, str]:
-    """Probes active database connection readiness."""
+    """
+    Probes active database connection and schema integrity.
+    Verifies connection, table accessibility, and automatically triggers
+    bootstrap if required tables are missing (e.g. fresh ephemeral containers).
+    """
     session = db_session or SessionLocal()
     try:
         session.execute(text("SELECT 1"))
-        return True, "Connected"
+        
+        # Verify schema table readiness
+        from sqlalchemy import inspect
+        inspector = inspect(session.bind or engine)
+        tables = set(inspector.get_table_names())
+        required_tables = {"checkpoints", "officers", "screening_logs"}
+        
+        if not required_tables.issubset(tables):
+            # Attempt auto-heal bootstrap
+            try:
+                from app.db.init_db import init_db
+                init_db()
+                inspector = inspect(session.bind or engine)
+                tables = set(inspector.get_table_names())
+            except Exception as init_err:
+                return False, f"Schema bootstrap incomplete: {init_err}"
+        
+        if not required_tables.issubset(tables):
+            missing = required_tables - tables
+            return False, f"Missing required tables: {', '.join(missing)}"
+            
+        cp_count = session.execute(text("SELECT COUNT(*) FROM checkpoints")).scalar() or 0
+        return True, f"Connected ({cp_count} checkpoints active)"
     except Exception as e:
         return False, str(e)
     finally:

@@ -44,40 +44,56 @@ export default function VerificationPipeline({
     (f) => !f.code?.includes('BLACKLIST') && !f.code?.includes('WATCHLIST') && !f.code?.includes('TAMPER')
   );
 
+  const docType = screeningData?.document_type;
+  const hasDoc = Boolean(docType && docType !== 'NOT_PROVIDED');
+  const hasLive = Boolean(
+    screeningData?.raw_live_photo_url ||
+    screeningData?.input_provenance?.traveler?.provided ||
+    biometrics?.liveness_details
+  );
+
   const stages = [
     {
       key: 'doc',
       name: 'INGESTION',
       icon: FileText,
-      status: 'PASS',
-      statusText: 'Captured & Normalized',
+      status: hasDoc ? 'PASS' : 'SKIPPED',
+      statusText: hasDoc ? 'Captured & Normalized' : 'Document Not Provided',
       timing: null,
       details: [
-        { label: 'Document Substrate', value: screeningData.document_type || 'PASSPORT' },
-        { label: 'Ingestion Status', value: 'Complete / Geometric Framing Passed' },
+        { label: 'Document Substrate', value: hasDoc ? docType : 'NOT PROVIDED' },
+        { label: 'Ingestion Status', value: hasDoc ? 'Complete / Geometric Framing Passed' : 'Skipped - Biometric-Only Workflow' },
       ],
     },
     {
       key: 'ocr',
       name: 'OCR ENGINE',
       icon: FileText,
-      status: formatFlags.length > 0 ? 'REVIEW' : 'PASS',
-      statusText: formatFlags.length > 0 ? 'Fields Extracted with Notes' : 'Fields Extracted',
-      timing: timings?.ocr_time_ms ? `${timings.ocr_time_ms}ms` : timings?.ocr_seconds ? `${(timings.ocr_seconds * 1000).toFixed(0)}ms` : null,
-      details: [
-        { label: 'OCR Engine', value: 'Tesseract 5.3 + ICAO 9303 MRZ Engine' },
-        { label: 'Document Number', value: ocr.passport_number?.value || ocr.aadhaar_number?.value || ocr.licence_number?.value || 'EXTRACTED' },
-        { label: 'Declared Bearer', value: ocr.name?.value || `${ocr.surname?.value || ''} ${ocr.given_names?.value || ''}`.trim() || 'EXTRACTED' },
-      ],
+      status: !hasDoc ? 'SKIPPED' : formatFlags.length > 0 ? 'REVIEW' : 'PASS',
+      statusText: !hasDoc ? 'Not Run (No Document)' : formatFlags.length > 0 ? 'Fields Extracted with Notes' : 'Fields Extracted',
+      timing: hasDoc ? (timings?.ocr_time_ms ? `${timings.ocr_time_ms}ms` : timings?.ocr_seconds ? `${(timings.ocr_seconds * 1000).toFixed(0)}ms` : null) : null,
+      details: hasDoc
+        ? [
+            { label: 'OCR Engine', value: 'Tesseract 5.3 + ICAO 9303 MRZ Engine' },
+            { label: 'Document Number', value: ocr.passport_number?.value || ocr.aadhaar_number?.value || ocr.licence_number?.value || 'EXTRACTED' },
+            { label: 'Declared Bearer', value: ocr.name?.value || `${ocr.surname?.value || ''} ${ocr.given_names?.value || ''}`.trim() || 'EXTRACTED' },
+          ]
+        : [
+            { label: 'OCR Engine', value: 'NOT RUN' },
+            { label: 'Document Number', value: 'NOT AVAILABLE' },
+            { label: 'Declared Bearer', value: 'NOT AVAILABLE' },
+          ],
     },
     {
       key: 'validation',
       name: 'FORMAT RULES',
       icon: ShieldCheck,
-      status: formatFlags.length > 0 ? 'REVIEW' : 'PASS',
-      statusText: formatFlags.length > 0 ? `${formatFlags.length} Format Warnings` : 'All Checksums Valid',
-      timing: timings?.validation_seconds ? `${(timings.validation_seconds * 1000).toFixed(0)}ms` : null,
-      details: formatFlags.length > 0
+      status: !hasDoc ? 'SKIPPED' : formatFlags.length > 0 ? 'REVIEW' : 'PASS',
+      statusText: !hasDoc ? 'Not Run (No Document)' : formatFlags.length > 0 ? `${formatFlags.length} Format Warnings` : 'All Checksums Valid',
+      timing: hasDoc && timings?.validation_seconds ? `${(timings.validation_seconds * 1000).toFixed(0)}ms` : null,
+      details: !hasDoc
+        ? [{ label: 'Format Verification', value: 'NOT RUN (No Document)' }]
+        : formatFlags.length > 0
         ? formatFlags.map((f) => ({ label: f.title || f.code, value: f.message }))
         : [
             { label: 'ICAO 9303 Checksums', value: 'Valid (Doc Number, DOB, Expiry, Composite)' },
@@ -102,40 +118,48 @@ export default function VerificationPipeline({
       key: 'forensics',
       name: 'FORENSICS',
       icon: Layers,
-      status: overallTamperScore >= 50 ? 'FAIL' : overallTamperScore >= 30 ? 'REVIEW' : 'PASS',
-      statusText: overallTamperScore >= 50 ? `Tamper Detected (${overallTamperScore}/100)` : `Clean Substrate (${overallTamperScore}/100)`,
-      timing: timings?.forensics_time_ms ? `${timings.forensics_time_ms}ms` : timings?.tampering_seconds ? `${(timings.tampering_seconds * 1000).toFixed(0)}ms` : null,
-      details: [
-        { label: 'Error Level Analysis (ELA)', value: `${elaScore}/100 · ${elaScore >= 50 ? 'Compression Anomaly' : 'Uniform'}` },
-        { label: 'Boundary Edge Continuity', value: `${boundaryScore}/100 · ${boundaryScore >= 50 ? 'Edge Discontinuity Detected' : 'Natural Gradient'}` },
-        { label: 'JPEG DCT Quantization Grid', value: `${jpegScore}/100 · ${jpegScore >= 50 ? 'Double Quantization Found' : 'Uniform Matrix'}` },
-        { label: 'EXIF Container Flags', value: tampering.exif_flags?.length > 0 ? tampering.exif_flags.join(', ') : 'Clean Camera Profile' },
-      ],
+      status: !hasDoc ? 'SKIPPED' : overallTamperScore >= 50 ? 'FAIL' : overallTamperScore >= 30 ? 'REVIEW' : 'PASS',
+      statusText: !hasDoc ? 'Not Run (No Document)' : overallTamperScore >= 50 ? `Tamper Detected (${overallTamperScore}/100)` : `Clean Substrate (${overallTamperScore}/100)`,
+      timing: hasDoc ? (timings?.forensics_time_ms ? `${timings.forensics_time_ms}ms` : timings?.tampering_seconds ? `${(timings.tampering_seconds * 1000).toFixed(0)}ms` : null) : null,
+      details: !hasDoc
+        ? [{ label: 'Forensic Analysis', value: 'NOT RUN (No Document Substrate)' }]
+        : [
+            { label: 'Error Level Analysis (ELA)', value: `${elaScore}/100 · ${elaScore >= 50 ? 'Compression Anomaly' : 'Uniform'}` },
+            { label: 'Boundary Edge Continuity', value: `${boundaryScore}/100 · ${boundaryScore >= 50 ? 'Edge Discontinuity Detected' : 'Natural Gradient'}` },
+            { label: 'JPEG DCT Quantization Grid', value: `${jpegScore}/100 · ${jpegScore >= 50 ? 'Double Quantization Found' : 'Uniform Matrix'}` },
+            { label: 'EXIF Container Flags', value: tampering.exif_flags?.length > 0 ? tampering.exif_flags.join(', ') : 'Clean Camera Profile' },
+          ],
     },
     {
       key: 'biometrics',
       name: 'BIOMETRICS',
       icon: ScanFace,
-      status: faceScore != null && !isFaceMatch ? 'FAIL' : 'PASS',
-      statusText: faceScore != null ? `${faceScore}% Similarity (${isFaceMatch ? 'MATCH' : 'MISMATCH'})` : 'Biometrics Completed',
-      timing: timings?.biometric_time_ms ? `${timings.biometric_time_ms}ms` : timings?.biometrics_seconds ? `${(timings.biometrics_seconds * 1000).toFixed(0)}ms` : null,
+      status: !hasLive ? 'SKIPPED' : !hasDoc ? 'PASS' : (faceScore != null && !isFaceMatch ? 'FAIL' : 'PASS'),
+      statusText: !hasLive
+        ? 'Not Run (No Live Photo)'
+        : !hasDoc
+        ? 'Biometric Acquisition Active (1:1 Skipped)'
+        : (faceScore != null ? `${faceScore}% Similarity (${isFaceMatch ? 'MATCH' : 'MISMATCH'})` : 'Biometrics Completed'),
+      timing: hasLive ? (timings?.biometric_time_ms ? `${timings.biometric_time_ms}ms` : timings?.biometrics_seconds ? `${(timings.biometrics_seconds * 1000).toFixed(0)}ms` : null) : null,
       details: [
-        { label: 'Similarity Score', value: `${faceScore != null ? faceScore : '—'}% (Threshold: 70.0%)` },
+        { label: 'Similarity Score', value: hasDoc && faceScore != null ? `${faceScore}% (Threshold: 70.0%)` : 'NOT RUN (No 1:1 Reference)' },
         { label: 'Embedding Method', value: biometrics.engine || 'OpenCV Spatial-Gradient 512-D Local Fallback' },
-        { label: 'Duplicate Check', value: biometrics.duplicate_identity_flag ? 'DUPLICATE RECORD DETECTED' : 'Clear (No Prior Face Hit)' },
+        { label: 'Duplicate Check', value: hasDoc ? (biometrics.duplicate_identity_flag ? 'DUPLICATE RECORD DETECTED' : 'Clear (No Prior Face Hit)') : 'NOT APPLICABLE' },
       ],
     },
     {
       key: 'liveness',
       name: 'LIVENESS',
       icon: ScanFace,
-      status: livenessPassed ? 'PASS' : 'REVIEW',
-      statusText: livenessPassed ? 'Live Human Present' : 'Liveness Warning',
+      status: !hasLive ? 'SKIPPED' : (livenessPassed ? 'PASS' : 'REVIEW'),
+      statusText: !hasLive ? 'Not Run (No Live Photo)' : (livenessPassed ? 'Live Human Present' : 'Liveness Warning'),
       timing: null,
-      details: [
-        { label: 'Liveness Status', value: livenessPassed ? 'Active 4-Step Operator Challenge Confirmed' : biometrics.liveness_details || 'Unverified' },
-        { label: 'Presentation Attack Check', value: 'No Printed Mask / Screen Replay Signatures' },
-      ],
+      details: !hasLive
+        ? [{ label: 'Liveness Status', value: 'NOT RUN' }]
+        : [
+            { label: 'Liveness Status', value: livenessPassed ? 'Active 4-Step Operator Challenge Confirmed' : biometrics.liveness_details || 'Unverified' },
+            { label: 'Presentation Attack Check', value: 'No Printed Mask / Screen Replay Signatures' },
+          ],
     },
     {
       key: 'risk',

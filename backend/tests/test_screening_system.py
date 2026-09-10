@@ -2,7 +2,7 @@ import os
 import cv2  # type: ignore
 import numpy as np
 import pytest  # type: ignore
-from fastapi.testclient import TestClient
+from conftest import AuthenticatedTestClient
 from app.main import app
 from app.core.security import verify_password, get_password_hash
 from app.services.validation.format_rules import validate_verhoeff, validate_passport_number
@@ -10,7 +10,7 @@ from app.services.validation.mrz_validator import parse_and_validate_mrz
 from app.services.tampering.ela_analyzer import ELAAnalyzer
 from app.core.audit_chain import compute_record_hash, verify_audit_chain, GENESIS_HASH
 
-client = TestClient(app)
+client = AuthenticatedTestClient(app, role="OFFICER", badge_id="SSB-7741")
 
 def test_security_hashing():
     pwd = "officer123"

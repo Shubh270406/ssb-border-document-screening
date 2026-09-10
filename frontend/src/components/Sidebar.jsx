@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   ScanLine,
@@ -11,11 +11,30 @@ import {
 } from 'lucide-react';
 
 export default function Sidebar({
+  user,
   flaggedCount = 0,
   mobileOpen = false,
   onCloseMobile,
 }) {
-  const navGroups = [
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && mobileOpen && onCloseMobile) {
+        onCloseMobile();
+      }
+    };
+    if (mobileOpen) {
+      document.addEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = 'hidden';
+    }
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = '';
+    };
+  }, [mobileOpen, onCloseMobile]);
+
+  const userRole = user?.role || 'OFFICER';
+
+  const allNavGroups = [
     {
       title: 'OPERATIONS',
       items: [
@@ -23,12 +42,14 @@ export default function Sidebar({
           to: '/screening',
           label: 'Screening',
           icon: ScanLine,
+          roles: ['OFFICER', 'SUPERVISOR', 'ADMIN'],
         },
         {
           to: '/reviews',
           label: 'Review Queue',
           icon: FileCheck2,
           badge: flaggedCount > 0 ? flaggedCount : null,
+          roles: ['OFFICER', 'SUPERVISOR', 'ADMIN'],
         },
       ],
     },
@@ -39,11 +60,13 @@ export default function Sidebar({
           to: '/audit',
           label: 'Audit',
           icon: ScrollText,
+          roles: ['SUPERVISOR', 'ANALYST', 'ADMIN'],
         },
         {
           to: '/analytics',
           label: 'Analytics',
           icon: BarChart3,
+          roles: ['SUPERVISOR', 'ANALYST', 'ADMIN'],
         },
       ],
     },
@@ -54,15 +77,24 @@ export default function Sidebar({
           to: '/admin',
           label: 'Administration',
           icon: SlidersHorizontal,
+          roles: ['ADMIN'],
         },
         {
           to: '/dashboard',
           label: 'Station Overview',
           icon: LayoutDashboard,
+          roles: ['OFFICER', 'SUPERVISOR', 'ANALYST', 'ADMIN'],
         },
       ],
     },
   ];
+
+  const navGroups = allNavGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => item.roles.includes(userRole)),
+    }))
+    .filter((group) => group.items.length > 0);
 
   const renderNavContent = (isRail = false) => (
     <div className="flex flex-col h-full justify-between py-3">
@@ -170,7 +202,7 @@ export default function Sidebar({
             if (e.target === e.currentTarget && onCloseMobile) onCloseMobile();
           }}
         >
-          <div className="w-64 bg-surface border-r border-border h-full shadow-lg flex flex-col animate-in slide-in-from-left duration-200">
+          <div className="w-64 bg-surface border-r border-border h-full shadow-lg flex flex-col animate-in slide-in-from-left duration-200 pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             {/* Mobile Drawer Header */}
             <div className="flex items-center justify-between px-4 h-14 border-b border-border">
               <div className="text-xs font-bold uppercase tracking-wider text-ink">

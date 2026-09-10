@@ -1,11 +1,13 @@
 import os
 from pathlib import Path
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
-from app.core.config import DATA_DIR, UPLOAD_DIR, HEATMAP_DIR, SAMPLE_DOCUMENTS_DIR, STATIC_DATA_DIR
+from sqlalchemy.orm import Session
+from app.core.database import get_db, get_db_type, check_db_connection
+from app.core.config import DATA_DIR, UPLOAD_DIR, HEATMAP_DIR, SAMPLE_DOCUMENTS_DIR, STATIC_DATA_DIR, PIPELINE_VERSION
 from app.db.init_db import init_db
 from app.api.v1.router import api_router
 
@@ -62,12 +64,17 @@ app.include_router(api_router, prefix="/api/v1")
 # Health check endpoint (always accessible for container orchestrators/Render/Vercel)
 @app.get("/health")
 @app.get("/api/v1/health")
-def health_check():
+def health_check(db: Session = Depends(get_db)):
+    db_connected, db_msg = check_db_connection(db)
+    db_type = get_db_type()
     return {
         "system": "SSB AI Document Screening Platform",
-        "status": "ONLINE",
-        "checkpoint": "Raxaul Checkpoint (Indo-Nepal Border)",
-        "version": "1.0.0"
+        "status": "ONLINE" if db_connected else "DEGRADED",
+        "database": "connected" if db_connected else "disconnected",
+        "database_type": db_type,
+        "database_details": db_msg,
+        "checkpoint": "Multi-Checkpoint Frontier Grid",
+        "version": PIPELINE_VERSION
     }
 
 # Production Single-Container Web Service (Frontend SPA + Backend API)
@@ -90,8 +97,14 @@ if FRONTEND_DIST.exists() and (FRONTEND_DIST / "index.html").exists():
     @app.get("/")
     async def serve_root(request: Request):
         accept = request.headers.get("accept", "")
-        if "application/json" in accept and "text/html" not in accept:
-            return health_check()
+        # Web browsers requesting web pages explicitly include 'text/html'
+        if "text/html" not in accept:
+            from app.core.database import SessionLocal
+            db = SessionLocal()
+            try:
+                return health_check(db)
+            finally:
+                db.close()
         return FileResponse(FRONTEND_DIST / "index.html")
 
     @app.get("/{full_path:path}")
@@ -105,6 +118,6 @@ if FRONTEND_DIST.exists() and (FRONTEND_DIST / "index.html").exists():
         return FileResponse(FRONTEND_DIST / "index.html")
 else:
     @app.get("/")
-    def root_health():
-        return health_check()
+    def root_health(db: Session = Depends(get_db)):
+        return health_check(db)
 

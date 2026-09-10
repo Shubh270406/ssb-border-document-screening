@@ -13,7 +13,7 @@ export default function WorkstationTable({
   return (
     <div className={`w-full overflow-hidden border border-border rounded bg-surface ${className}`}>
       <div className="overflow-x-auto ios-scroll">
-        <table className="w-full border-collapse text-left text-xs">
+        <table className="w-full border-collapse text-left text-xs min-w-[650px]">
           <thead>
             <tr className="bg-surface-alt border-b border-border text-ink-secondary text-[10.5px] font-semibold uppercase tracking-[0.04em] sticky top-0 z-10 select-none">
               {columns.map((col) => (

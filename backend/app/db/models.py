@@ -48,10 +48,29 @@ class Officer(Base):
     checkpoint_location = Column(String(100), nullable=True)  # Preserved display string
     password_hash = Column(String(255), nullable=False)
     status = Column(String(20), nullable=False, default="ACTIVE")  # 'ACTIVE', 'SUSPENDED', 'DECOMMISSIONED'
+    assigned_checkpoints = Column(JSON, nullable=True, default=list)  # List of authorized checkpoint codes/IDs
     created_at = Column(DateTime, default=utc_now)
     last_login = Column(DateTime, nullable=True)
 
     checkpoint = relationship("Checkpoint", back_populates="officers", foreign_keys=[checkpoint_id])
+
+class AuthSession(Base):
+    """
+    Server-authoritative database-backed session & JWT revocation tracking.
+    Enforces server-side logout revocation without external dependencies.
+    """
+    __tablename__ = "auth_sessions"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    jti = Column(String(64), unique=True, nullable=False, index=True)
+    officer_id = Column(String(36), ForeignKey("officers.id"), nullable=False, index=True)
+    badge_id = Column(String(50), nullable=False, index=True)
+    issued_at = Column(DateTime, default=utc_now, nullable=False)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    revoked_at = Column(DateTime, nullable=True, index=True)
+    last_seen_at = Column(DateTime, nullable=True)
+
+    officer = relationship("Officer", foreign_keys=[officer_id])
 
 class DocumentType(Base):
     """
@@ -169,3 +188,24 @@ class ForensicReport(Base):
     created_at = Column(DateTime, default=utc_now)
 
     screening_log = relationship("ScreeningLog", back_populates="forensic_report", foreign_keys=[screening_id])
+
+
+class SecurityAuditLog(Base):
+    """
+    Cryptographically chained append-only audit ledger for authentication and operational events:
+    LOGIN_SUCCESS, LOGIN_FAILURE, CHECKPOINT_SELECTED, LOGOUT
+    Never incorporates passwords, hashes, or session tokens.
+    """
+    __tablename__ = "security_audit_logs"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    timestamp = Column(DateTime, default=utc_now, index=True)
+    event_type = Column(String(50), nullable=False, index=True)  # 'LOGIN_SUCCESS', 'LOGIN_FAILURE', 'CHECKPOINT_SELECTED', 'LOGOUT'
+    officer_id = Column(String(50), nullable=False, index=True)
+    officer_name = Column(String(100), nullable=True)
+    checkpoint_id = Column(String(50), nullable=True)
+    checkpoint_location = Column(String(100), nullable=True)
+    details = Column(String(255), nullable=True)
+    ip_address = Column(String(50), nullable=True)
+    prev_event_hash = Column(String(64), nullable=False)
+    event_hash = Column(String(64), nullable=False)

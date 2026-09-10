@@ -5,17 +5,21 @@ from app.core.database import get_db
 from app.db.models import Officer, Checkpoint
 from app.core.security import get_password_hash
 from app.schemas.officer import OfficerResponse, OfficerCreate, OfficerUpdate
+from app.api.deps import require_roles
 
 router = APIRouter()
+admin_guard = require_roles(["ADMIN"])
 
 @router.get("", response_model=List[OfficerResponse])
 def list_officers(
     checkpoint_id: Optional[str] = Query(None),
     role: Optional[str] = Query(None),
+    current_user: Officer = Depends(admin_guard),
     db: Session = Depends(get_db)
 ):
     """
-    Returns personnel registry. Supports filtering by checkpoint_id and role.
+    Returns personnel registry. Restricted to system administrators.
+    Supports filtering by checkpoint_id and role.
     """
     query = db.query(Officer)
     if checkpoint_id:
@@ -27,6 +31,7 @@ def list_officers(
 @router.post("", response_model=OfficerResponse, status_code=status.HTTP_201_CREATED)
 def create_officer(
     payload: OfficerCreate,
+    current_user: Officer = Depends(admin_guard),
     db: Session = Depends(get_db)
 ):
     """
@@ -64,10 +69,12 @@ def create_officer(
 @router.get("/{officer_id}", response_model=OfficerResponse)
 def get_officer_detail(
     officer_id: str,
+    current_user: Officer = Depends(admin_guard),
     db: Session = Depends(get_db)
 ):
     """
     Returns detail for a single officer by ID or Badge ID.
+    Restricted to system administrators.
     """
     officer = db.query(Officer).filter(
         (Officer.id == officer_id) |
@@ -84,6 +91,7 @@ def get_officer_detail(
 def update_officer(
     officer_id: str,
     payload: OfficerUpdate,
+    current_user: Officer = Depends(admin_guard),
     db: Session = Depends(get_db)
 ):
     """

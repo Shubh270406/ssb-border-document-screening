@@ -2,10 +2,12 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.db.models import Checkpoint
+from app.db.models import Checkpoint, Officer
 from app.schemas.checkpoint import CheckpointResponse, CheckpointCreate, CheckpointUpdate
+from app.api.deps import require_roles
 
 router = APIRouter()
+admin_guard = require_roles(["ADMIN"])
 
 @router.get("", response_model=List[CheckpointResponse])
 def list_checkpoints(
@@ -24,6 +26,7 @@ def list_checkpoints(
 @router.post("", response_model=CheckpointResponse, status_code=status.HTTP_201_CREATED)
 def create_checkpoint(
     payload: CheckpointCreate,
+    current_user: Officer = Depends(admin_guard),
     db: Session = Depends(get_db)
 ):
     """
@@ -75,10 +78,12 @@ def get_checkpoint_detail(
 def update_checkpoint(
     checkpoint_id: str,
     payload: CheckpointUpdate,
+    current_user: Officer = Depends(admin_guard),
     db: Session = Depends(get_db)
 ):
     """
     Updates checkpoint parameters or status.
+    Restricted to system administrators.
     """
     cp = db.query(Checkpoint).filter(Checkpoint.id == checkpoint_id).first()
     if not cp:

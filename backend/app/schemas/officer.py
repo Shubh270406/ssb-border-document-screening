@@ -8,6 +8,7 @@ class OfficerBase(BaseModel):
     role: str = "OFFICER"  # 'OFFICER', 'SUPERVISOR', 'ANALYST', 'ADMIN'
     checkpoint_id: Optional[str] = None
     checkpoint_location: Optional[str] = None
+    assigned_checkpoints: Optional[list] = None
     status: str = "ACTIVE"
 
 class OfficerCreate(OfficerBase):

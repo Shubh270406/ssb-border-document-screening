@@ -2,10 +2,10 @@ import pytest  # type: ignore
 import io
 import numpy as np
 import cv2  # type: ignore
-from fastapi.testclient import TestClient
+from conftest import AuthenticatedTestClient
 from app.main import app
 
-client = TestClient(app)
+client = AuthenticatedTestClient(app, role="ADMIN", badge_id="SSB-0001")
 
 @pytest.fixture
 def sample_image_bytes():

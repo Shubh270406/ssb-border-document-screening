@@ -16,6 +16,7 @@ export default function PipelineStepper({
           const isCurrent = activeStageIndex !== null && idx === activeStageIndex;
           const isFail = stage.status === 'FAIL' || stage.status === 'ANOMALY';
           const isWarn = stage.status === 'REVIEW' || stage.status === 'WARNING';
+          const isSkipped = stage.status === 'SKIPPED' || stage.status === 'NOT_RUN' || stage.status === 'N/A';
           const isSelected = selectedStageKey && selectedStageKey === stage.key;
 
           const isClickable = Boolean(onStageClick);
@@ -30,6 +31,9 @@ export default function PipelineStepper({
           } else if (isWarn) {
             nodeBg = 'bg-warning border-warning text-white';
             nodeContent = <span className="font-mono-code text-[11px] font-bold">!</span>;
+          } else if (isSkipped) {
+            nodeBg = 'bg-surface-alt border-border text-ink-tertiary';
+            nodeContent = <span className="font-mono-code text-[11px] font-bold">—</span>;
           } else if (isDone) {
             nodeBg = 'bg-success border-success text-white';
             nodeContent = <Check className="w-3.5 h-3.5 stroke-[3]" />;
