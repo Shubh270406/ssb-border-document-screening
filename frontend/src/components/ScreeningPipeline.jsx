@@ -10,50 +10,50 @@ export default function ScreeningPipeline({
   const stages = [
     {
       code: '01',
-      name: 'DOCUMENT',
-      desc: stageDetails.document || 'Image acquisition & pre-processing',
+      name: 'DOCUMENT INGESTION',
+      desc: stageDetails.document || 'Image acquisition & geometric framing',
       activeDesc: 'Normalizing resolution & geometric boundaries…',
-      doneDesc: stageDetails.document || 'Document boundaries detected & framed',
+      doneDesc: stageDetails.document || 'Document boundaries framed & normalized',
     },
     {
       code: '02',
       name: 'OCR ENGINE',
       desc: stageDetails.ocr || 'Optical character recognition',
-      activeDesc: 'Extracting textual zones & optical characters…',
-      doneDesc: stageDetails.ocr || 'Fields extracted & mapped to schema',
+      activeDesc: 'Extracting textual zones & MRZ characters…',
+      doneDesc: stageDetails.ocr || 'Biographical fields extracted & mapped',
     },
     {
       code: '03',
       name: 'VALIDATION',
-      desc: stageDetails.validation || 'MRZ checksum & format rules',
+      desc: stageDetails.validation || 'Checksum & format rules',
       activeDesc: 'Validating ICAO 9303 checksums & date bounds…',
       doneDesc: stageDetails.validation || 'Checksums & validity bounds verified',
     },
     {
       code: '04',
-      name: 'WATCHLIST',
+      name: 'WATCHLIST CROSS-CHECK',
       desc: stageDetails.reference || 'Law enforcement blacklist cross-reference',
       activeDesc: 'Querying national watchlists & blacklist index…',
-      doneDesc: stageDetails.reference || 'Reference registry cross-check clear',
+      doneDesc: stageDetails.reference || 'Reference registry lookup complete',
     },
     {
       code: '05',
-      name: 'FORENSICS',
+      name: 'FORENSIC ANALYSIS',
       desc: stageDetails.forensics || 'Deep tamper & ELA analysis',
-      activeDesc: 'Running ELA, DCT block & boundary discontinuity tests…',
+      activeDesc: 'Running ELA, DCT block & boundary gradient tests…',
       doneDesc: stageDetails.forensics || 'Forensic signal analysis completed',
     },
     {
       code: '06',
-      name: 'BIOMETRICS',
+      name: 'BIOMETRIC MATCH',
       desc: stageDetails.biometrics || 'Facial embedding & liveness match',
-      activeDesc: 'Extracting 512-D spatial embeddings & computing match…',
+      activeDesc: 'Extracting 512-D spatial embeddings & computing similarity…',
       doneDesc: stageDetails.biometrics || 'Biometric match & liveness verified',
     },
     {
       code: '07',
       name: 'RISK SCORING',
-      desc: stageDetails.risk || 'Multi-factor Bayesian risk engine',
+      desc: stageDetails.risk || 'Multi-factor weighted risk engine',
       activeDesc: 'Synthesizing weighted signals into composite score…',
       doneDesc: stageDetails.risk || 'Composite risk determination finalized',
     },
@@ -72,178 +72,84 @@ export default function ScreeningPipeline({
     : Math.min(100, Math.round(((currentStageIndex + 1) / totalStages) * 100));
 
   return (
-    <div
-      style={{
-        backgroundColor: 'var(--surface-white)',
-        border: '1px solid var(--border-hairline)',
-        borderRadius: '6px',
-        padding: '24px',
-        width: '100%',
-        maxWidth: '480px',
-        boxShadow: '0 4px 16px rgba(16, 24, 40, 0.08)',
-        fontFamily: 'var(--font-sans)',
-      }}
-    >
+    <div className="w-full max-w-lg bg-surface border border-border rounded-lg shadow-md p-5 sm:p-6 flex flex-col gap-4">
       {/* Header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'baseline',
-          justifyContent: 'space-between',
-          paddingBottom: '14px',
-          borderBottom: '1px solid var(--border-hairline)',
-          marginBottom: '16px',
-        }}
-      >
+      <div className="flex items-baseline justify-between pb-3 border-b border-border">
         <div>
-          <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', letterSpacing: '0.5px' }}>
-            OPERATIONAL PIPELINE
-          </div>
-          <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-main)', marginTop: '2px' }}>
+          <span className="text-[10px] font-semibold text-ink-tertiary uppercase tracking-[0.04em]">
+            Operational Workflow
+          </span>
+          <h2 className="text-sm font-semibold text-ink mt-0.5">
             {isComplete ? 'Verification Completed' : 'Executing Screening Workflow'}
-          </div>
+          </h2>
         </div>
-        <div style={{ textAlign: 'right' }}>
-          <span className="font-mono-code tabular-nums" style={{ fontSize: '13px', fontWeight: 600, color: 'var(--navy-accent)' }}>
+
+        <div className="text-right">
+          <span className="font-mono-code tabular-nums text-xs font-bold text-accent">
             {elapsedTime}s
           </span>
-          <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-            LATENCY
-          </div>
+          <div className="text-[10px] text-ink-secondary">LATENCY</div>
         </div>
       </div>
 
       {/* Progress Bar */}
-      <div style={{ marginBottom: '18px' }}>
-        <div
-          style={{
-            height: '4px',
-            backgroundColor: 'var(--surface-neutral)',
-            borderRadius: '2px',
-            overflow: 'hidden',
-            position: 'relative',
-          }}
-        >
+      <div>
+        <div className="h-1.5 w-full bg-surface-alt border border-border rounded-sm overflow-hidden relative">
           <div
-            style={{
-              height: '100%',
-              backgroundColor: isComplete ? 'var(--status-green-text)' : 'var(--navy-accent)',
-              width: `${progressPercent}%`,
-              transition: 'width 180ms ease-out',
-            }}
+            className="h-full bg-accent transition-[width] duration-150"
+            style={{ width: `${progressPercent}%` }}
           />
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: 'var(--text-muted)', marginTop: '4px' }}>
+        <div className="flex justify-between text-[10.5px] text-ink-secondary mt-1 font-mono-code">
           <span>Stage {Math.min(currentStageIndex + 1, totalStages)} of {totalStages}</span>
-          <span className="tabular-nums">{progressPercent}%</span>
+          <span>{progressPercent}%</span>
         </div>
       </div>
 
       {/* Pipeline Stage Items */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      <div className="flex flex-col gap-1.5 max-h-[340px] overflow-y-auto pr-1 ios-scroll">
         {stages.map((st, idx) => {
           const isDone = isComplete || idx < currentStageIndex;
           const isActive = !isComplete && idx === currentStageIndex;
-          const isPending = !isComplete && idx > currentStageIndex;
 
           return (
             <div
               key={st.code}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '7px 10px',
-                borderRadius: '4px',
-                backgroundColor: isActive
-                  ? 'var(--navy-accent-light)'
+              className={`flex items-center justify-between p-2 rounded-sm border transition-colors ${
+                isActive
+                  ? 'bg-accent-subtle border-accent/40 text-ink'
                   : isDone
-                  ? '#fbfcfd'
-                  : 'transparent',
-                border: isActive
-                  ? '1px solid #c9d8ec'
-                  : '1px solid transparent',
-                transition: 'all 150ms ease',
-              }}
+                  ? 'bg-surface-alt border-border text-ink'
+                  : 'bg-transparent border-transparent text-ink-tertiary'
+              }`}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span
-                  className="font-mono-code"
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    color: isActive ? 'var(--navy-accent)' : isDone ? 'var(--text-muted)' : 'var(--text-subtle)',
-                    width: '18px',
-                  }}
-                >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="font-mono-code text-[11px] font-semibold w-5 shrink-0 text-ink-secondary">
                   {st.code}
                 </span>
 
-                <div style={{ lineHeight: 1.25 }}>
-                  <div
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 600,
-                      color: isActive ? 'var(--navy-accent)' : isDone ? 'var(--text-main)' : 'var(--text-muted)',
-                      letterSpacing: '0.2px',
-                    }}
-                  >
+                <div className="flex flex-col truncate">
+                  <span className="text-xs font-semibold uppercase tracking-[0.03em] truncate">
                     {st.name}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: '10.5px',
-                      color: isActive ? '#2563eb' : isDone ? '#475569' : '#98a2b3',
-                    }}
-                  >
+                  </span>
+                  <span className="text-[11px] text-ink-secondary truncate">
                     {isActive ? st.activeDesc : isDone ? st.doneDesc : st.desc}
-                  </div>
+                  </span>
                 </div>
               </div>
 
               {/* Status Symbol */}
-              <div>
+              <div className="shrink-0 ml-2">
                 {isDone ? (
-                  <span
-                    style={{
-                      width: '18px',
-                      height: '18px',
-                      borderRadius: '50%',
-                      backgroundColor: '#f0fdf4',
-                      border: '1px solid #dcfce7',
-                      color: '#166534',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '10px',
-                    }}
-                  >
-                    <Check style={{ width: '11px', height: '11px', strokeWidth: 3 }} />
+                  <span className="w-5 h-5 rounded-full bg-success text-white flex items-center justify-center">
+                    <Check className="w-3 h-3 stroke-[3]" />
                   </span>
                 ) : isActive ? (
-                  <span
-                    style={{
-                      width: '18px',
-                      height: '18px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: 'var(--navy-accent)',
-                    }}
-                  >
-                    <Loader2 style={{ width: '13px', height: '13px', animation: 'spin 1s linear infinite' }} />
+                  <span className="w-5 h-5 flex items-center justify-center text-accent">
+                    <Loader2 className="w-4 h-4 animate-spin stroke-[2.5]" />
                   </span>
                 ) : (
-                  <span
-                    style={{
-                      width: '6px',
-                      height: '6px',
-                      borderRadius: '50%',
-                      backgroundColor: 'var(--border-hairline)',
-                      marginRight: '6px',
-                      display: 'inline-block',
-                    }}
-                  />
+                  <span className="w-2 h-2 rounded-full bg-border mr-1.5 inline-block" />
                 )}
               </div>
             </div>

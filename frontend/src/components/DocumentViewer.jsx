@@ -2,15 +2,9 @@ import React, { useState } from 'react';
 import {
   ZoomIn,
   ZoomOut,
-  Maximize2,
   RotateCw,
   RefreshCcw,
-  Sliders,
-  Layers,
-  AlertTriangle,
-  CheckCircle2,
   FileText,
-  Info,
 } from 'lucide-react';
 import { resolveAssetUrl } from '../services/api';
 
@@ -20,6 +14,7 @@ export default function DocumentViewer({
   documentType = 'PASSPORT',
   documentNumber = '',
   dimensions = { width: 0, height: 0 },
+  className = '',
 }) {
   const [activeTab, setActiveTab] = useState('original'); // 'original' | 'ela' | 'edge' | 'jpeg' | 'metadata' | 'heatmap'
   const [zoom, setZoom] = useState(1);
@@ -27,13 +22,13 @@ export default function DocumentViewer({
   const [overlayOpacity, setOverlayOpacity] = useState(0.7);
 
   const docSrc = resolveAssetUrl(rawDocumentUrl);
-  const heatmapSrc = resolveAssetUrl(tampering.heatmap_url || rawDocumentUrl);
+  const heatmapSrc = resolveAssetUrl(tampering?.heatmap_url || rawDocumentUrl);
 
-  const elaScore = Math.round(tampering.ela_score || 0);
-  const boundaryScore = Math.round(tampering.boundary_score || 0);
-  const jpegScore = Math.round(tampering.jpeg_score || 0);
-  const overallScore = Math.round(tampering.overall_tampering_score || 0);
-  const exifFlags = tampering.exif_flags || [];
+  const elaScore = Math.round(tampering?.ela_score || 0);
+  const boundaryScore = Math.round(tampering?.boundary_score || 0);
+  const jpegScore = Math.round(tampering?.jpeg_score || 0);
+  const overallScore = Math.round(tampering?.overall_tampering_score || 0);
+  const exifFlags = tampering?.exif_flags || [];
 
   const handleZoomIn = () => setZoom((z) => Math.min(2.5, +(z + 0.2).toFixed(1)));
   const handleZoomOut = () => setZoom((z) => Math.max(0.6, +(z - 0.2).toFixed(1)));
@@ -53,20 +48,19 @@ export default function DocumentViewer({
     { id: 'heatmap', label: 'HEATMAP' },
   ];
 
-  // Technical finding explanation per tab
   const getFindingDetails = () => {
     switch (activeTab) {
       case 'ela': {
         const isAnomaly = elaScore >= 50;
         return {
           title: 'Error Level Analysis (ELA)',
-          status: isAnomaly ? 'REVIEW' : 'CLEAR',
-          statusColor: isAnomaly ? '#b45309' : '#15803d',
+          status: isAnomaly ? 'ANOMALY' : 'CLEAR',
+          statusColor: isAnomaly ? 'text-danger' : 'text-success',
+          statusBg: isAnomaly ? 'bg-danger-subtle text-danger border-[#FECACA]' : 'bg-success-subtle text-success border-[#BBF7D0]',
           score: elaScore,
-          threshold: 50,
-          region: isAnomaly ? 'Photo boundary & biographical data zone' : 'Uniform across canvas',
+          region: isAnomaly ? 'Photo boundary & biographical data zone' : 'Uniform digital compression baseline',
           explanation: isAnomaly
-            ? 'Compression divergence identified. The photo or text zone exhibits a significantly different re-compression rate than the background paper substrate, indicating localized graphic modification.'
+            ? 'Compression divergence identified. The photo or text zone exhibits a significantly different re-compression rate than the background paper substrate.'
             : 'Uniform digital compression baseline. Re-compression error levels match evenly across text, seals, and photographic regions.',
           algorithm: 'ELA-90% JPEG Recompression Frequency Differential',
         };
@@ -75,13 +69,13 @@ export default function DocumentViewer({
         const isAnomaly = boundaryScore >= 50;
         return {
           title: 'Boundary & Edge Continuity Analysis',
-          status: isAnomaly ? 'SUSPICIOUS' : 'CLEAR',
-          statusColor: isAnomaly ? '#b91c1c' : '#15803d',
+          status: isAnomaly ? 'ANOMALY' : 'CLEAR',
+          statusColor: isAnomaly ? 'text-danger' : 'text-success',
+          statusBg: isAnomaly ? 'bg-danger-subtle text-danger border-[#FECACA]' : 'bg-success-subtle text-success border-[#BBF7D0]',
           score: boundaryScore,
-          threshold: 50,
           region: isAnomaly ? 'Traveler photo perimeter' : 'Continuous natural substrate border',
           explanation: isAnomaly
-            ? 'Sharp unnatural gradient cutoff detected around the portrait frame. The edge transition does not match standard substrate print gradients, suggesting a photo-swap or cut-and-paste alteration.'
+            ? 'Sharp unnatural gradient cutoff detected around the portrait frame, suggesting a photo-swap or cut-and-paste alteration.'
             : 'Smooth natural gradient continuity between paper substrate and photo perimeter. No artificial cutting boundaries detected.',
           algorithm: 'Sobel-Laplacian Gradient Discontinuity Filter',
         };
@@ -91,12 +85,12 @@ export default function DocumentViewer({
         return {
           title: 'JPEG DCT Quantization Grid Consistency',
           status: isAnomaly ? 'REVIEW' : 'CLEAR',
-          statusColor: isAnomaly ? '#b45309' : '#15803d',
+          statusColor: isAnomaly ? 'text-warning' : 'text-success',
+          statusBg: isAnomaly ? 'bg-warning-subtle text-warning border-[#FDE68A]' : 'bg-success-subtle text-success border-[#BBF7D0]',
           score: jpegScore,
-          threshold: 50,
           region: isAnomaly ? 'Localized 8×8 macroblock grids' : 'Uniform 8×8 DCT grid matrix',
           explanation: isAnomaly
-            ? 'Double-quantization grid shift detected. Image contains conflicting DCT coefficient matrices, consistent with a file saved multiple times with different quality settings during editing.'
+            ? 'Double-quantization grid shift detected. Image contains conflicting DCT coefficient matrices from multiple save cycles.'
             : 'Single-quantization consistent DCT coefficient matrix throughout the entire document frame.',
           algorithm: '8×8 Discrete Cosine Transform Coefficient Alignment',
         };
@@ -106,12 +100,12 @@ export default function DocumentViewer({
         return {
           title: 'EXIF & Header Signature Audit',
           status: hasFlags ? 'ANOMALY' : 'CLEAR',
-          statusColor: hasFlags ? '#b91c1c' : '#15803d',
+          statusColor: hasFlags ? 'text-danger' : 'text-success',
+          statusBg: hasFlags ? 'bg-danger-subtle text-danger border-[#FECACA]' : 'bg-success-subtle text-success border-[#BBF7D0]',
           score: hasFlags ? 80 : 10,
-          threshold: 50,
           region: 'File Header / EXIF Container',
           explanation: hasFlags
-            ? `Editing software tags or anomalous timestamps identified: ${exifFlags.join('; ')}. Suggests document was processed through graphic editors.`
+            ? `Editing software tags or anomalous timestamps identified: ${exifFlags.join('; ')}.`
             : 'Clean camera/scanner profile. No editing application headers (Photoshop/GIMP/Canva) or inconsistent timestamp signatures found.',
           algorithm: 'TIFF/EXIF Marker & Software Signature Parser',
         };
@@ -120,13 +114,13 @@ export default function DocumentViewer({
         const isHigh = overallScore >= 50;
         return {
           title: 'Composite Tamper Heatmap',
-          status: isHigh ? 'HIGH ANOMALY' : 'CLEAR',
-          statusColor: isHigh ? '#b91c1c' : '#15803d',
+          status: isHigh ? 'CRITICAL' : 'CLEAR',
+          statusColor: isHigh ? 'text-danger' : 'text-success',
+          statusBg: isHigh ? 'bg-danger-subtle text-danger border-[#FECACA]' : 'bg-success-subtle text-success border-[#BBF7D0]',
           score: overallScore,
-          threshold: 50,
-          region: isHigh ? 'High variance zones highlighted in red/yellow' : 'Substrate baseline verified',
+          region: isHigh ? 'High variance zones highlighted in heatmap overlay' : 'Substrate baseline verified',
           explanation: isHigh
-            ? 'Multi-signal fusion highlights concentrated anomaly clusters. Red and orange heat zones correlate with suspicious local modifications.'
+            ? 'Multi-signal fusion highlights concentrated anomaly clusters matching localized tampering.'
             : 'Low anomaly density across all evaluated forensic layers. Optical substrate integrity within verified tolerances.',
           algorithm: 'Multi-Signal Fusion (ELA + DCT + Boundary + EXIF)',
         };
@@ -139,84 +133,34 @@ export default function DocumentViewer({
   const finding = getFindingDetails();
 
   return (
-    <div
-      style={{
-        backgroundColor: 'var(--surface-white)',
-        border: '1px solid var(--border-hairline)',
-        borderRadius: '6px',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-        height: '100%',
-      }}
-    >
+    <div className={`bg-surface border border-border rounded flex flex-col overflow-hidden ${className}`}>
       {/* 1. Header Toolbar: Evidence Mode Tabs & Document Badges */}
-      <div
-        style={{
-          padding: '8px 12px',
-          borderBottom: '1px solid var(--border-hairline)',
-          backgroundColor: 'var(--surface-neutral)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '8px',
-        }}
-      >
-        {/* Document Meta Tag */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span
-            style={{
-              fontSize: '10.5px',
-              fontWeight: 700,
-              padding: '2px 7px',
-              borderRadius: '3px',
-              backgroundColor: '#0f172a',
-              color: '#ffffff',
-              letterSpacing: '0.4px',
-            }}
-          >
+      <div className="p-2.5 sm:px-3 sm:py-2 border-b border-border bg-surface-alt flex items-center justify-between flex-wrap gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 bg-accent text-white rounded-sm">
             {documentType || 'DOCUMENT'}
           </span>
           {documentNumber && (
-            <span
-              className="font-mono-code"
-              style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-body)' }}
-            >
+            <span className="font-mono-code text-xs text-ink font-medium">
               {documentNumber}
             </span>
           )}
         </div>
 
-        {/* Segmented Evidence Mode Selector */}
-        <div
-          style={{
-            display: 'flex',
-            backgroundColor: '#ffffff',
-            padding: '2px',
-            borderRadius: '4px',
-            border: '1px solid var(--border-hairline)',
-            gap: '1px',
-          }}
-        >
+        {/* 6 Evidence Tabs */}
+        <div className="flex bg-surface p-0.5 rounded-sm border border-border gap-0.5 overflow-x-auto max-w-full ios-scroll">
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setActiveTab(tab.id)}
-                style={{
-                  padding: '3px 8px',
-                  fontSize: '10.5px',
-                  fontWeight: isActive ? 700 : 500,
-                  color: isActive ? '#0f172a' : 'var(--text-muted)',
-                  backgroundColor: isActive ? 'var(--navy-accent-light)' : 'transparent',
-                  border: 'none',
-                  borderRadius: '3px',
-                  cursor: 'pointer',
-                  letterSpacing: '0.3px',
-                  transition: 'all 120ms ease',
-                }}
+                className={`px-2 py-1 text-[10.5px] font-semibold tracking-[0.03em] uppercase rounded-sm transition-colors cursor-pointer whitespace-nowrap ${
+                  isActive
+                    ? 'bg-accent-subtle text-accent'
+                    : 'text-ink-secondary hover:text-ink hover:bg-surface-alt'
+                }`}
               >
                 {tab.label}
               </button>
@@ -226,39 +170,28 @@ export default function DocumentViewer({
       </div>
 
       {/* 2. Secondary Inspection Controls Bar */}
-      <div
-        style={{
-          padding: '6px 12px',
-          borderBottom: '1px solid var(--border-hairline)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          backgroundColor: '#ffffff',
-          fontSize: '11px',
-          color: 'var(--text-muted)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+      <div className="px-3 py-1.5 border-b border-border flex items-center justify-between text-xs text-ink-secondary bg-surface flex-wrap gap-2">
+        <div className="flex items-center gap-3">
           <span>
-            Zoom: <strong className="tabular-nums" style={{ color: '#0f172a' }}>{Math.round(zoom * 100)}%</strong>
+            Zoom: <strong className="font-mono-code tabular-nums text-ink">{Math.round(zoom * 100)}%</strong>
           </span>
           {rotation > 0 && (
             <span>
-              Rotated: <strong className="tabular-nums" style={{ color: '#0f172a' }}>{rotation}°</strong>
+              Rotated: <strong className="font-mono-code tabular-nums text-ink">{rotation}°</strong>
             </span>
           )}
           {dimensions.width > 0 && (
-            <span>
+            <span className="hidden sm:inline font-mono-code text-[11px]">
               {dimensions.width}×{dimensions.height}px
             </span>
           )}
         </div>
 
         {/* Viewport Action Controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+        <div className="flex items-center gap-1">
           {(activeTab === 'ela' || activeTab === 'heatmap') && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginRight: '10px' }}>
-              <span style={{ fontSize: '10px', textTransform: 'uppercase' }}>Overlay</span>
+            <div className="flex items-center gap-1.5 mr-2 text-[10.5px] uppercase font-semibold text-ink-secondary">
+              <span>Blend</span>
               <input
                 type="range"
                 min="0.1"
@@ -266,202 +199,127 @@ export default function DocumentViewer({
                 step="0.05"
                 value={overlayOpacity}
                 onChange={(e) => setOverlayOpacity(parseFloat(e.target.value))}
-                style={{ width: '60px', height: '4px', cursor: 'pointer' }}
+                className="w-16 h-1 cursor-pointer accent-accent"
                 title="Adjust Heatmap Overlay Opacity"
               />
             </div>
           )}
 
           <button
+            type="button"
             onClick={handleZoomIn}
-            title="Zoom In (+)"
-            style={{
-              padding: '3px 6px',
-              backgroundColor: 'transparent',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '3px',
-              cursor: 'pointer',
-              color: 'var(--text-body)',
-              display: 'flex',
-              alignItems: 'center',
-            }}
+            title="Zoom In"
+            className="p-1 rounded-sm border border-border hover:bg-surface-alt text-ink-secondary hover:text-ink cursor-pointer"
           >
-            <ZoomIn style={{ width: '12px', height: '12px' }} />
+            <ZoomIn className="w-3.5 h-3.5" />
           </button>
-
           <button
+            type="button"
             onClick={handleZoomOut}
-            title="Zoom Out (-)"
-            style={{
-              padding: '3px 6px',
-              backgroundColor: 'transparent',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '3px',
-              cursor: 'pointer',
-              color: 'var(--text-body)',
-              display: 'flex',
-              alignItems: 'center',
-            }}
+            title="Zoom Out"
+            className="p-1 rounded-sm border border-border hover:bg-surface-alt text-ink-secondary hover:text-ink cursor-pointer"
           >
-            <ZoomOut style={{ width: '12px', height: '12px' }} />
+            <ZoomOut className="w-3.5 h-3.5" />
           </button>
-
           <button
+            type="button"
             onClick={handleFit}
             title="Fit to Frame"
-            style={{
-              padding: '3px 7px',
-              backgroundColor: 'transparent',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '3px',
-              cursor: 'pointer',
-              fontSize: '10.5px',
-              fontWeight: 500,
-              color: 'var(--text-body)',
-            }}
+            className="px-1.5 py-0.5 text-[11px] font-medium rounded-sm border border-border hover:bg-surface-alt text-ink-secondary hover:text-ink cursor-pointer"
           >
             Fit
           </button>
-
           <button
+            type="button"
             onClick={handleRotate}
-            title="Rotate 90° Clockwise"
-            style={{
-              padding: '3px 6px',
-              backgroundColor: 'transparent',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '3px',
-              cursor: 'pointer',
-              color: 'var(--text-body)',
-              display: 'flex',
-              alignItems: 'center',
-            }}
+            title="Rotate 90°"
+            className="p-1 rounded-sm border border-border hover:bg-surface-alt text-ink-secondary hover:text-ink cursor-pointer"
           >
-            <RotateCw style={{ width: '12px', height: '12px' }} />
+            <RotateCw className="w-3.5 h-3.5" />
           </button>
-
           <button
+            type="button"
             onClick={handleReset}
             title="Reset Viewport"
-            style={{
-              padding: '3px 6px',
-              backgroundColor: 'transparent',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '3px',
-              cursor: 'pointer',
-              color: 'var(--text-body)',
-              display: 'flex',
-              alignItems: 'center',
-            }}
+            className="p-1 rounded-sm border border-border hover:bg-surface-alt text-ink-secondary hover:text-ink cursor-pointer"
           >
-            <RefreshCcw style={{ width: '12px', height: '12px' }} />
+            <RefreshCcw className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      {/* 3. High-Resolution Visual Inspection Canvas */}
-      <div
-        style={{
-          flex: 1,
-          minHeight: '360px',
-          backgroundColor: '#0f172a',
-          position: 'relative',
-          overflow: 'hidden',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '16px',
-        }}
-      >
+      {/* 3. Dedicated Canvas Backdrop (#0B1220) Inside Image Viewer Only */}
+      <div className="flex-1 min-h-[300px] sm:min-h-[360px] bg-canvas relative overflow-hidden flex items-center justify-center p-3 sm:p-4 select-none">
         {activeTab === 'metadata' ? (
-          /* Dedicated Metadata Inspection View */
-          <div
-            style={{
-              backgroundColor: '#1e293b',
-              border: '1px solid #334155',
-              borderRadius: '6px',
-              padding: '20px',
-              maxWidth: '520px',
-              width: '100%',
-              color: '#f8fafc',
-            }}
-          >
-            <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <FileText style={{ width: '15px', height: '15px', color: '#38bdf8' }} />
-              <span>Document Container & Header Metadata</span>
+          /* Metadata Inspection Container */
+          <div className="w-full max-w-md bg-[#111827] border border-[#1F2937] rounded-sm p-4 text-white">
+            <div className="flex items-center gap-2 pb-2.5 border-b border-[#1F2937] text-xs font-semibold text-white uppercase tracking-[0.04em]">
+              <FileText className="w-3.5 h-3.5 text-[#38BDF8]" />
+              <span>Container & Header Signatures</span>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #334155', paddingBottom: '6px' }}>
-                <span style={{ color: '#94a3b8' }}>Ingestion Channel:</span>
-                <span style={{ fontWeight: 500 }}>High-Resolution Flatbed Scanner</span>
+            <div className="flex flex-col gap-2 mt-3 text-xs">
+              <div className="flex justify-between py-1 border-b border-[#1F2937]">
+                <span className="text-[#9CA3AF]">Ingestion Channel:</span>
+                <span className="font-medium text-white">High-Resolution Flatbed Scanner</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #334155', paddingBottom: '6px' }}>
-                <span style={{ color: '#94a3b8' }}>Color Space:</span>
-                <span style={{ fontWeight: 500 }}>sRGB 24-bit (3 Channel)</span>
+              <div className="flex justify-between py-1 border-b border-[#1F2937]">
+                <span className="text-[#9CA3AF]">Color Space:</span>
+                <span className="font-medium text-white">sRGB 24-bit (3 Channel)</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #334155', paddingBottom: '6px' }}>
-                <span style={{ color: '#94a3b8' }}>Optical Resolution:</span>
-                <span className="tabular-nums" style={{ fontWeight: 500 }}>300 DPI Native</span>
+              <div className="flex justify-between py-1 border-b border-[#1F2937]">
+                <span className="text-[#9CA3AF]">Resolution:</span>
+                <span className="font-mono-code tabular-nums text-white">300 DPI Native</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #334155', paddingBottom: '6px' }}>
-                <span style={{ color: '#94a3b8' }}>Header EXIF Status:</span>
-                <span style={{ color: exifFlags.length > 0 ? '#ef4444' : '#22c55e', fontWeight: 600 }}>
-                  {exifFlags.length > 0 ? 'Modification Flags Present' : 'Standard Hardware Profile'}
+              <div className="flex justify-between py-1 border-b border-[#1F2937]">
+                <span className="text-[#9CA3AF]">EXIF Status:</span>
+                <span className={`font-semibold ${exifFlags.length > 0 ? 'text-danger' : 'text-success'}`}>
+                  {exifFlags.length > 0 ? 'Anomalies Identified' : 'Standard Hardware Profile'}
                 </span>
               </div>
               {exifFlags.length > 0 && (
-                <div style={{ marginTop: '6px', padding: '8px', backgroundColor: 'rgba(239, 68, 68, 0.15)', borderRadius: '4px', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
-                  <div style={{ fontSize: '11px', color: '#fca5a5', fontWeight: 600, marginBottom: '2px' }}>FLAGGED METADATA:</div>
-                  <div style={{ fontSize: '11px', color: '#fecaca' }}>{exifFlags.join('; ')}</div>
+                <div className="mt-1 p-2 bg-[#7F1D1D]/30 border border-[#991B1B]/40 rounded-sm">
+                  <div className="text-[10.5px] font-semibold text-[#FCA5A5] uppercase tracking-[0.03em] mb-1">
+                    Flagged Header Tags:
+                  </div>
+                  <div className="text-[11px] text-[#FECACA] font-mono-code">{exifFlags.join('; ')}</div>
                 </div>
               )}
             </div>
           </div>
         ) : (
-          /* Image Canvas with Transform */
+          /* Document Canvas with Transform */
           <div
+            className="relative transition-transform duration-100 ease-out max-w-full max-h-full flex items-center justify-center"
             style={{
-              position: 'relative',
-              transition: 'transform 120ms ease-out',
               transform: `scale(${zoom}) rotate(${rotation}deg)`,
               transformOrigin: 'center center',
-              maxWidth: '100%',
-              maxHeight: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
             }}
           >
-            {/* Base Image */}
+            {/* Primary Document Substrate Image */}
             <img
-              src={activeTab === 'original' || activeTab === 'edge' || activeTab === 'jpeg' ? docSrc : docSrc}
-              alt="Screened Document"
+              src={docSrc}
+              alt="Inspected Document"
+              className="max-w-full max-h-[420px] object-contain rounded-sm"
               style={{
-                maxWidth: '100%',
-                maxHeight: '440px',
-                objectFit: 'contain',
-                borderRadius: '3px',
-                boxShadow: '0 4px 20px rgba(0,0,0,0.5)',
-                filter: activeTab === 'edge' ? 'grayscale(100%) contrast(160%)' : activeTab === 'jpeg' ? 'contrast(120%)' : 'none',
+                filter:
+                  activeTab === 'edge'
+                    ? 'grayscale(100%) contrast(170%)'
+                    : activeTab === 'jpeg'
+                    ? 'contrast(125%)'
+                    : 'none',
               }}
             />
 
-            {/* Heatmap Overlay for ELA & HEATMAP tabs */}
+            {/* Heatmap Overlay for ELA & HEATMAP modes */}
             {(activeTab === 'ela' || activeTab === 'heatmap') && heatmapSrc && (
               <img
                 src={heatmapSrc}
                 alt="Forensic Heatmap"
+                className="absolute inset-0 w-full h-full object-contain rounded-sm pointer-events-none"
                 style={{
-                  position: 'absolute',
-                  inset: 0,
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'contain',
                   opacity: overlayOpacity,
                   mixBlendMode: 'screen',
-                  pointerEvents: 'none',
-                  borderRadius: '3px',
                 }}
               />
             )}
@@ -469,67 +327,31 @@ export default function DocumentViewer({
         )}
       </div>
 
-      {/* 4. Forensic Finding Explanation & Calibration Legend */}
+      {/* 4. Forensic Finding Readout Strip */}
       {finding && (
-        <div
-          style={{
-            padding: '10px 14px',
-            borderTop: '1px solid var(--border-hairline)',
-            backgroundColor: 'var(--surface-neutral)',
-            fontSize: '11.5px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span
-                style={{
-                  width: '6px',
-                  height: '6px',
-                  borderRadius: '50%',
-                  backgroundColor: finding.statusColor,
-                }}
-              />
-              <span style={{ fontWeight: 700, color: '#0f172a' }}>{finding.title}</span>
-              <span
-                style={{
-                  fontSize: '10px',
-                  fontWeight: 700,
-                  padding: '1px 5px',
-                  borderRadius: '3px',
-                  backgroundColor: `${finding.statusColor}15`,
-                  color: finding.statusColor,
-                }}
-              >
+        <div className="px-4 py-2.5 border-t border-border bg-surface-alt text-xs">
+          <div className="flex items-center justify-between mb-1">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-ink">{finding.title}</span>
+              <span className={`text-[10px] font-bold uppercase tracking-[0.04em] px-1.5 py-0.5 rounded-sm border ${finding.statusBg}`}>
                 {finding.status}
               </span>
             </div>
-
-            <div className="tabular-nums" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-              Score: <strong style={{ color: finding.statusColor }}>{finding.score}</strong> / 100
+            <div className="text-[11px] text-ink-secondary font-mono-code tabular-nums">
+              Score: <strong className={finding.statusColor}>{finding.score}</strong> / 100
             </div>
           </div>
 
-          <div style={{ color: 'var(--text-body)', lineHeight: 1.4, marginBottom: '6px' }}>
+          <p className="text-ink-secondary text-[11.5px] leading-relaxed mb-1.5">
             {finding.explanation}
-          </div>
+          </p>
 
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              paddingTop: '6px',
-              borderTop: '1px solid var(--border-hairline)',
-              fontSize: '10.5px',
-              color: 'var(--text-muted)',
-            }}
-          >
+          <div className="flex items-center justify-between pt-1.5 border-t border-border text-[10.5px] text-ink-secondary">
             <div>
-              <span>Affected Region: </span>
-              <strong style={{ color: 'var(--text-body)' }}>{finding.region}</strong>
+              <span>Affected: </span>
+              <strong className="text-ink">{finding.region}</strong>
             </div>
-
-            <div className="font-mono-code" style={{ fontSize: '10px', color: 'var(--text-subtle)' }}>
+            <div className="font-mono-code text-ink-tertiary hidden sm:block">
               {finding.algorithm}
             </div>
           </div>

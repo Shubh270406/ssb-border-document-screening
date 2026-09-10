@@ -1,6 +1,7 @@
 import React from 'react';
 import { resolveAssetUrl } from '../services/api';
-import { ScanFace, Check, AlertTriangle, ShieldCheck, User, CheckCircle2 } from 'lucide-react';
+import { ScanFace, AlertTriangle } from 'lucide-react';
+import StatusBadge from './ui/StatusBadge';
 
 export default function BiometricComparison({
   docPhotoUrl,
@@ -10,357 +11,172 @@ export default function BiometricComparison({
   engine = 'OpenCV Spatial-Gradient 512-D Local Fallback',
   duplicateFlag = false,
   duplicateMatchedDoc = null,
-  extractedName,
+  extractedName = 'DECLARED BEARER',
+  className = '',
 }) {
   const numericScore = typeof similarityScore === 'number' ? similarityScore : parseFloat(similarityScore) || 0;
   const isMatch = numericScore >= 70.0;
   const isReview = numericScore >= 50.0 && numericScore < 70.0;
 
-  const matchColor = isMatch ? '#15803d' : isReview ? '#b45309' : '#b91c1c';
-  const matchBg = isMatch ? '#f0fdf4' : isReview ? '#fffbeb' : '#fef2f2';
-  const matchBorder = isMatch ? '#bbf7d0' : isReview ? '#fde68a' : '#fecaca';
-  const matchStatusText = isMatch ? 'VERIFIED MATCH' : isReview ? 'BORDERLINE / REVIEW' : 'BIOMETRIC MISMATCH';
+  const matchStatus = isMatch ? 'MATCH' : isReview ? 'BORDERLINE' : 'MISMATCH';
+  const matchType = isMatch ? 'success' : isReview ? 'warning' : 'danger';
 
   const docSrc = resolveAssetUrl(docPhotoUrl || '/static/sample_documents/sample_passport_genuine.jpg');
   const liveSrc = resolveAssetUrl(livePhotoUrl || '/static/sample_documents/sample_traveler_match.jpg');
 
   return (
-    <div
-      style={{
-        backgroundColor: 'var(--surface-white)',
-        border: '1px solid var(--border-hairline)',
-        borderRadius: '6px',
-        padding: '14px 16px',
-        fontFamily: 'var(--font-sans)',
-      }}
-    >
+    <div className={`bg-surface border border-border rounded p-4 flex flex-col gap-3.5 ${className}`}>
       {/* Header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          paddingBottom: '10px',
-          borderBottom: '1px solid var(--border-hairline)',
-          marginBottom: '12px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <ScanFace style={{ width: '15px', height: '15px', color: '#0f172a' }} />
+      <div className="flex items-center justify-between pb-2.5 border-b border-border">
+        <div className="flex items-center gap-2">
+          <ScanFace className="w-4 h-4 text-accent" />
           <div>
-            <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0f172a' }}>
-              1:1 Biometric Facial Comparison Workspace
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-              Optical document portrait vs. live traveler acquisition
-            </div>
+            <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-ink">
+              1:1 Biometric Comparison
+            </h3>
+            <p className="text-[11px] text-ink-secondary">
+              Substrate optical portrait vs. live traveler acquisition
+            </p>
           </div>
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '3px 8px',
-            backgroundColor: matchBg,
-            border: `1px solid ${matchBorder}`,
-            borderRadius: '4px',
-          }}
-        >
-          <span
-            style={{
-              width: '6px',
-              height: '6px',
-              borderRadius: '50%',
-              backgroundColor: matchColor,
-            }}
-          />
-          <span className="tabular-nums font-mono-code" style={{ fontSize: '12px', fontWeight: 700, color: matchColor }}>
-            {numericScore.toFixed(2)}%
-          </span>
-          <span style={{ fontSize: '10px', fontWeight: 700, color: matchColor, letterSpacing: '0.4px' }}>
-            {matchStatusText}
-          </span>
-        </div>
+        <StatusBadge
+          status={matchStatus}
+          type={matchType}
+          score={numericScore}
+          size="compact"
+        />
       </div>
 
-      {/* 3-Column Comparison Layout: Document Portrait (Left), Match Indicator (Center), Live Traveler (Right) */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr auto 1fr',
-          alignItems: 'center',
-          gap: '16px',
-          marginBottom: '14px',
-        }}
-      >
-        {/* LEFT: Document Portrait */}
-        <div
-          style={{
-            backgroundColor: 'var(--surface-neutral)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: '5px',
-            padding: '8px',
-            display: 'flex',
-            flexDirection: 'column',
-          }}
-        >
-          <div
-            style={{
-              fontSize: '10px',
-              fontWeight: 700,
-              color: 'var(--text-muted)',
-              marginBottom: '6px',
-              textTransform: 'uppercase',
-              letterSpacing: '0.4px',
-              display: 'flex',
-              justifyContent: 'space-between',
-            }}
-          >
-            <span>Document Portrait</span>
-            <span style={{ color: '#0f172a' }}>Substrate Scan</span>
+      {/* 2 Photo Tiles + Match Readout */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        {/* Document Photo Tile */}
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.04em]">
+            <span>Document Photo</span>
+            <span className="font-mono-code text-[10px] text-ink-tertiary">SUBSTRATE</span>
           </div>
 
-          <div
-            style={{
-              height: '130px',
-              backgroundColor: '#0f172a',
-              borderRadius: '4px',
-              overflow: 'hidden',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
+          <div className="h-32 sm:h-36 bg-canvas border border-border rounded-sm overflow-hidden flex items-center justify-center p-1">
             <img
               src={docSrc}
               alt="Document Portrait"
-              style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
+              className="max-h-full max-w-full object-contain rounded-sm"
             />
           </div>
 
-          <div
-            style={{
-              marginTop: '6px',
-              fontSize: '10.5px',
-              color: 'var(--text-muted)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            Bearer: <strong style={{ color: '#0f172a' }}>{extractedName || 'DECLARED BEARER'}</strong>
+          <div className="text-[11px] text-ink-secondary truncate">
+            Bearer: <strong className="text-ink font-medium">{extractedName}</strong>
           </div>
         </div>
 
-        {/* CENTER: Match Indicator Core */}
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '0 8px',
-          }}
-        >
-          <div
-            className="tabular-nums font-mono-code"
-            style={{
-              fontSize: '22px',
-              fontWeight: 800,
-              color: matchColor,
-              lineHeight: 1,
-              letterSpacing: '-0.03em',
-            }}
-          >
-            {numericScore.toFixed(2)}%
+        {/* Live Capture Photo Tile */}
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.04em]">
+            <span>Live Capture</span>
+            <span className="font-mono-code text-[10px] text-ink-tertiary">TERMINAL</span>
           </div>
 
-          <div
-            style={{
-              fontSize: '10.5px',
-              fontWeight: 700,
-              color: matchColor,
-              letterSpacing: '0.5px',
-              textTransform: 'uppercase',
-              marginTop: '3px',
-            }}
-          >
-            {isMatch ? 'MATCH' : 'DELTA'}
-          </div>
-
-          <div
-            style={{
-              width: '40px',
-              height: '1px',
-              backgroundColor: 'var(--border-hairline)',
-              margin: '8px 0',
-            }}
-          />
-
-          <div
-            style={{
-              fontSize: '9.5px',
-              color: 'var(--text-muted)',
-              textAlign: 'center',
-            }}
-          >
-            Thresh: <strong>70.0%</strong>
-          </div>
-        </div>
-
-        {/* RIGHT: Live Traveler Capture */}
-        <div
-          style={{
-            backgroundColor: 'var(--surface-neutral)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: '5px',
-            padding: '8px',
-            display: 'flex',
-            flexDirection: 'column',
-          }}
-        >
-          <div
-            style={{
-              fontSize: '10px',
-              fontWeight: 700,
-              color: 'var(--text-muted)',
-              marginBottom: '6px',
-              textTransform: 'uppercase',
-              letterSpacing: '0.4px',
-              display: 'flex',
-              justifyContent: 'space-between',
-            }}
-          >
-            <span>Live Traveler Photo</span>
-            <span style={{ color: livenessPassed ? '#15803d' : '#b45309' }}>
-              {livenessPassed ? 'Liveness Confirmed' : 'Check Liveness'}
-            </span>
-          </div>
-
-          <div
-            style={{
-              height: '130px',
-              backgroundColor: '#0f172a',
-              borderRadius: '4px',
-              overflow: 'hidden',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
+          <div className="h-32 sm:h-36 bg-canvas border border-border rounded-sm overflow-hidden flex items-center justify-center p-1">
             <img
               src={liveSrc}
-              alt="Live Traveler Photo"
-              style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
+              alt="Live Traveler"
+              className="max-h-full max-w-full object-contain rounded-sm"
             />
           </div>
 
-          <div
-            style={{
-              marginTop: '6px',
-              fontSize: '10.5px',
-              color: 'var(--text-muted)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            Source: <strong style={{ color: '#0f172a' }}>Live Checkpoint Terminal</strong>
-          </div>
-        </div>
-      </div>
-
-      {/* Verification Checklist & Engine Readout */}
-      <div
-        style={{
-          borderTop: '1px solid var(--border-hairline)',
-          paddingTop: '10px',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(4, 1fr)',
-          gap: '8px',
-          fontSize: '11px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <CheckCircle2 style={{ width: '13px', height: '13px', color: '#15803d', flexShrink: 0 }} />
-          <div>
-            <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '9.5px' }}>Face Detection</span>
-            <strong style={{ color: '#0f172a' }}>Verified</strong>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <CheckCircle2 style={{ width: '13px', height: '13px', color: isMatch ? '#15803d' : '#b91c1c', flexShrink: 0 }} />
-          <div>
-            <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '9.5px' }}>Similarity</span>
-            <strong style={{ color: matchColor }}>{numericScore.toFixed(2)}%</strong>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <CheckCircle2 style={{ width: '13px', height: '13px', color: livenessPassed ? '#15803d' : '#b45309', flexShrink: 0 }} />
-          <div>
-            <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '9.5px' }}>Liveness</span>
-            <strong style={{ color: livenessPassed ? '#15803d' : '#b45309' }}>
-              {livenessPassed ? 'VERIFIED' : 'REVIEW'}
-            </strong>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <CheckCircle2 style={{ width: '13px', height: '13px', color: !duplicateFlag ? '#15803d' : '#b91c1c', flexShrink: 0 }} />
-          <div>
-            <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '9.5px' }}>Duplicate Check</span>
-            <strong style={{ color: !duplicateFlag ? '#15803d' : '#b91c1c' }}>
-              {duplicateFlag ? 'DUPLICATE HIT' : 'CLEARED'}
+          <div className="text-[11px] text-ink-secondary truncate">
+            Status: <strong className={livenessPassed ? 'text-success' : 'text-warning'}>
+              {livenessPassed ? 'Liveness Verified' : 'Check Liveness'}
             </strong>
           </div>
         </div>
       </div>
 
-      {/* Duplicate warning banner if flagged */}
-      {duplicateFlag && (
-        <div
-          style={{
-            marginTop: '8px',
-            padding: '6px 10px',
-            backgroundColor: '#fef2f2',
-            border: '1px solid #fecaca',
-            borderRadius: '4px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            fontSize: '11px',
-            color: '#b91c1c',
-          }}
-        >
-          <AlertTriangle style={{ width: '13px', height: '13px', flexShrink: 0 }} />
-          <span>
-            <strong>DUPLICATE BIOMETRIC DETECTED:</strong> This face embedding matches existing traveler record in reference database ({duplicateMatchedDoc || 'Prior Record'}).
+      {/* Centered Match Score Readout & Confidence Bar */}
+      <div className="bg-surface-alt border border-border rounded-sm p-3 flex flex-col gap-1.5">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">
+            Similarity Confidence
           </span>
+          <div className="flex items-baseline gap-1">
+            <span className="font-mono-code text-lg font-bold text-ink tabular-nums">
+              {numericScore.toFixed(2)}%
+            </span>
+            <span className="text-[10.5px] font-mono-code text-ink-secondary">
+              / threshold 70.0%
+            </span>
+          </div>
+        </div>
+
+        {/* Thin Confidence Bar */}
+        <div className="h-1.5 w-full bg-border rounded-sm overflow-hidden relative">
+          <div
+            className={`h-full transition-[width] duration-200 ${
+              isMatch ? 'bg-success' : isReview ? 'bg-warning' : 'bg-danger'
+            }`}
+            style={{ width: `${Math.min(100, Math.max(0, numericScore))}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Stat Row: 4 Metric Columns */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-border text-xs">
+        <div className="flex flex-col">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">
+            Detection
+          </span>
+          <span className="font-semibold text-success mt-0.5">VERIFIED</span>
+        </div>
+
+        <div className="flex flex-col">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">
+            Similarity
+          </span>
+          <span className={`font-mono-code tabular-nums font-semibold mt-0.5 ${
+            isMatch ? 'text-success' : isReview ? 'text-warning' : 'text-danger'
+          }`}>
+            {numericScore.toFixed(2)}%
+          </span>
+        </div>
+
+        <div className="flex flex-col">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">
+            Liveness
+          </span>
+          <span className={`font-semibold mt-0.5 ${livenessPassed ? 'text-success' : 'text-warning'}`}>
+            {livenessPassed ? 'VERIFIED' : 'REVIEW'}
+          </span>
+        </div>
+
+        <div className="flex flex-col">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">
+            Duplicate Check
+          </span>
+          <span className={`font-semibold mt-0.5 ${!duplicateFlag ? 'text-success' : 'text-danger'}`}>
+            {!duplicateFlag ? 'CLEARED' : 'MATCH HIT'}
+          </span>
+        </div>
+      </div>
+
+      {/* Duplicate Alert Banner if hit */}
+      {duplicateFlag && (
+        <div className="p-2.5 bg-danger-subtle border border-[#FECACA] rounded-sm text-xs text-danger flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div>
+            <strong>DUPLICATE IDENTITY DETECTED:</strong> This face embedding matches a prior traveler credential ({duplicateMatchedDoc || 'Previous Case'}).
+          </div>
         </div>
       )}
 
-      {/* Engine Provenance */}
-      <div
-        style={{
-          marginTop: '8px',
-          paddingTop: '8px',
-          borderTop: '1px solid var(--border-hairline)',
-          fontSize: '10px',
-          color: 'var(--text-muted)',
-          display: 'flex',
-          justifyContent: 'space-between',
-        }}
-      >
-        <span>
-          Biometric Method: <strong style={{ color: 'var(--text-body)' }}>{engine}</strong>
-        </span>
-        <span className="font-mono-code" style={{ color: 'var(--text-subtle)' }}>
-          Spatial 512-D L2 Normalized
-        </span>
+      {/* Engine Provenance Footer */}
+      <div className="flex items-center justify-between pt-2 border-t border-border text-[10.5px] text-ink-secondary">
+        <div>
+          Method: <strong className="text-ink">{engine}</strong>
+        </div>
+        <div className="font-mono-code text-ink-tertiary">
+          Spatial 512-D Normalized
+        </div>
       </div>
     </div>
   );

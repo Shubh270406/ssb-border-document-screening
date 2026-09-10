@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import Header from './components/Header';
 import Sidebar from './components/Sidebar';
@@ -12,39 +12,44 @@ import AnalyticsPage from './pages/AnalyticsPage';
 import AdminPage from './pages/AdminPage';
 
 export default function App() {
-  const [user, setUser] = useState(null);
-  const [flaggedCount, setFlaggedCount] = useState(0);
-
-  useEffect(() => {
-    const saved = localStorage.getItem('ssb_officer');
-    if (saved) {
-      try {
-        setUser(JSON.parse(saved));
-      } catch (e) {}
-    } else {
-      // Default demo officer state if none in localStorage
-      setUser({
-        id: 'off_001',
-        badge_id: 'SSB-7741',
-        full_name: 'Inspector R. K. Sharma',
-        role: 'OFFICER',
-        checkpoint_location: 'Raxaul Checkpoint Unit A',
-      });
+  const [user, setUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem('ssb_officer');
+      if (saved) return JSON.parse(saved);
+    } catch (e) {
+      console.warn('Failed parsing cached session:', e);
     }
-  }, []);
+    return {
+      id: 'off_001',
+      badge_id: 'SSB-7741',
+      full_name: 'Inspector R. K. Sharma',
+      role: 'OFFICER',
+      checkpoint_location: 'Raxaul Checkpoint Unit A',
+    };
+  });
+  const [flaggedCount, setFlaggedCount] = useState(0);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   return (
     <Router>
-      <div
-        className="min-h-screen flex flex-col font-sans"
-        style={{ backgroundColor: 'var(--canvas-bg)', color: 'var(--text-main)' }}
-      >
-        <Header user={user} setUser={setUser} onFlaggedCountChange={setFlaggedCount} />
+      <div className="min-h-screen min-h-[100dvh] flex flex-col bg-bg text-ink font-sans w-full max-w-full overflow-x-hidden">
+        <Header
+          user={user}
+          setUser={setUser}
+          onFlaggedCountChange={setFlaggedCount}
+          onToggleMobileNav={() => setMobileNavOpen((o) => !o)}
+        />
 
-        <div className="flex flex-1 overflow-hidden" style={{ minHeight: 'calc(100vh - 48px)' }}>
-          {user && <Sidebar flaggedCount={flaggedCount} />}
+        <div className="flex flex-1 overflow-hidden min-h-[calc(100dvh-56px)] w-full max-w-full">
+          {user && (
+            <Sidebar
+              flaggedCount={flaggedCount}
+              mobileOpen={mobileNavOpen}
+              onCloseMobile={() => setMobileNavOpen(false)}
+            />
+          )}
 
-          <main className="flex-1 overflow-y-auto min-w-0" style={{ backgroundColor: 'var(--canvas-bg)' }}>
+          <main className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 bg-bg ios-scroll w-full max-w-full">
             <Routes>
               <Route path="/login" element={<LoginPage setUser={setUser} />} />
 

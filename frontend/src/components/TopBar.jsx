@@ -1,5 +1,5 @@
-import React from 'react';
-import { LogOut, MapPin, Shield, Activity, RefreshCw } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { LogOut, ChevronDown, Menu, Activity } from 'lucide-react';
 
 export default function TopBar({
   user,
@@ -8,234 +8,164 @@ export default function TopBar({
   onCheckpointChange,
   onOpenDiagnostics,
   onLogout,
+  onToggleMobileNav,
 }) {
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const dropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   const isSupervisor = user?.role === 'SUPERVISOR' || user?.role === 'ADMIN';
 
+  // Extract initials
+  const initials = user?.full_name
+    ? user.full_name
+        .split(' ')
+        .map((n) => n[0])
+        .slice(0, 2)
+        .join('')
+        .toUpperCase()
+    : 'RS';
+
+  const cpLabel =
+    selectedCheckpoint?.checkpoint_code ||
+    selectedCheckpoint?.name ||
+    user?.checkpoint_location ||
+    'CHECKPOINT 04';
+
   return (
-    <header
-      style={{
-        height: '48px',
-        backgroundColor: 'var(--surface-white)',
-        borderBottom: '1px solid var(--border-hairline)',
-        padding: '0 18px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        position: 'sticky',
-        top: 0,
-        zIndex: 50,
-        userSelect: 'none',
-      }}
-    >
-      {/* Left: Institutional Crest & System Title */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-        <div
-          style={{
-            width: '28px',
-            height: '28px',
-            borderRadius: '4px',
-            backgroundColor: '#0f172a',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: '#ffffff',
-            boxShadow: '0 1px 2px rgba(15,23,42,0.12)',
-            flexShrink: 0,
-          }}
+    <header className="w-full min-w-0 h-14 bg-surface border-b border-border px-3 sm:px-6 flex items-center justify-between sticky top-0 z-30 select-none max-w-full">
+      {/* Left: Mobile Nav Toggle + Wordmark + Checkpoint */}
+      <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+        {/* Mobile menu button (<768px) */}
+        <button
+          type="button"
+          onClick={onToggleMobileNav}
+          className="md:hidden p-1.5 rounded-sm text-ink-secondary hover:text-ink hover:bg-surface-alt border border-border shrink-0"
+          aria-label="Toggle navigation menu"
         >
-          <span style={{ fontSize: '9.5px', fontWeight: 800, letterSpacing: '0.6px', lineHeight: 1 }}>
-            SSB
+          <Menu className="w-4 h-4" />
+        </button>
+
+        {/* Wordmark (small, medium-weight, operational) */}
+        <div className="flex items-baseline gap-2 min-w-0">
+          <span className="font-semibold text-sm tracking-wider text-ink uppercase shrink-0">
+            ECLIPSE
           </span>
-          <span style={{ width: '14px', height: '2px', backgroundColor: '#f59e0b', marginTop: '2px', borderRadius: '1px' }} />
+          <span className="hidden sm:inline-block w-px h-3 bg-border-strong self-center shrink-0" />
+          <span className="text-xs font-mono-code text-ink-secondary truncate max-w-[85px] sm:max-w-[280px]">
+            {cpLabel}
+          </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
-            <span
-              style={{
-                fontSize: '13px',
-                fontWeight: 700,
-                color: '#0f172a',
-                letterSpacing: '0.5px',
-              }}
+        {/* Supervisor Checkpoint Switcher if multiple available */}
+        {isSupervisor && checkpoints.length > 1 && (
+          <div className="hidden lg:flex items-center ml-1">
+            <select
+              value={selectedCheckpoint?.id || ''}
+              onChange={onCheckpointChange}
+              className="h-7 text-xs bg-surface-alt border border-border rounded-sm px-2 text-ink font-medium cursor-pointer focus-visible:ring-1 focus-visible:ring-accent"
+              title="Switch Checkpoint Location"
             >
-              ECLIPSE
-            </span>
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 500,
-                color: 'var(--text-muted)',
-                letterSpacing: '0.3px',
-                textTransform: 'uppercase',
-              }}
-            >
-              SSB Border Document Screening
-            </span>
+              {checkpoints.map((cp) => (
+                <option key={cp.id} value={cp.id}>
+                  {cp.checkpoint_code ? `${cp.checkpoint_code} — ${cp.name}` : cp.name}
+                </option>
+              ))}
+            </select>
           </div>
-
-          <span
-            style={{
-              fontSize: '10px',
-              fontWeight: 600,
-              padding: '1px 6px',
-              borderRadius: '3px',
-              backgroundColor: 'var(--surface-neutral)',
-              color: 'var(--text-body)',
-              border: '1px solid var(--border-hairline)',
-              letterSpacing: '0.3px',
-            }}
-          >
-            SIH26188
-          </span>
-        </div>
+        )}
       </div>
 
-      {/* Right: Operational Context (Checkpoint, System Status, Officer Session) */}
-      {user && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          {/* System Status Indicator (Interactive Diagnostics Modal Trigger) */}
-          <button
-            onClick={onOpenDiagnostics}
-            title="View Subsystem Health Diagnostics"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '3px 8px',
-              backgroundColor: '#f0fdf4',
-              border: '1px solid #bbf7d0',
-              borderRadius: '4px',
-              cursor: 'pointer',
-              color: '#15803d',
-              fontSize: '11px',
-              fontWeight: 600,
-              transition: 'all 120ms ease',
-            }}
-          >
-            <span
-              style={{
-                width: '6px',
-                height: '6px',
-                borderRadius: '50%',
-                backgroundColor: '#16a34a',
-                boxShadow: '0 0 0 2px rgba(22, 163, 74, 0.25)',
-              }}
-            />
-            <span>SYSTEM OPERATIONAL</span>
-          </button>
+      {/* Right: Subsystem Status + Officer Profile Dropdown */}
+      <div className="flex items-center gap-1.5 sm:gap-4 shrink-0">
+        {/* System Status Indicator Dot & Label */}
+        <button
+          type="button"
+          onClick={onOpenDiagnostics}
+          title="Inspect Subsystem Diagnostics"
+          className="flex items-center gap-1.5 px-2 py-1 rounded-sm text-xs font-medium text-ink-secondary hover:text-ink hover:bg-surface-alt transition-colors cursor-pointer border border-transparent hover:border-border shrink-0"
+        >
+          <span className="w-2 h-2 rounded-full bg-success shrink-0 ring-2 ring-success/20" />
+          <span className="hidden sm:inline">System Nominal</span>
+        </button>
 
-          {/* Border Checkpoint Context */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '3px 8px',
-              backgroundColor: 'var(--surface-neutral)',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '4px',
-              fontSize: '11.5px',
-              color: 'var(--text-body)',
-            }}
-          >
-            <MapPin style={{ width: '12px', height: '12px', color: 'var(--text-muted)', flexShrink: 0 }} />
-            <span style={{ color: 'var(--text-muted)', fontSize: '10.5px' }}>CP:</span>
-            {isSupervisor && checkpoints.length > 0 ? (
-              <select
-                value={selectedCheckpoint?.id || ''}
-                onChange={onCheckpointChange}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  fontSize: '11.5px',
-                  fontWeight: 600,
-                  color: '#0f172a',
-                  cursor: 'pointer',
-                  outline: 'none',
-                  maxWidth: '210px',
-                }}
-                title="Switch Operational Checkpoint"
-              >
-                {checkpoints.map((cp) => (
-                  <option key={cp.id} value={cp.id}>
-                    {cp.checkpoint_code ? `${cp.checkpoint_code} — ${cp.name}` : cp.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span
-                style={{
-                  fontWeight: 600,
-                  color: '#0f172a',
-                  maxWidth: '200px',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {user.checkpoint_location || selectedCheckpoint?.name || 'Raxaul Checkpoint Unit A'}
-              </span>
+        {/* Officer Identity Avatar & Session Dropdown */}
+        {user && (
+          <div className="relative" ref={dropdownRef}>
+            <button
+              type="button"
+              onClick={() => setDropdownOpen(!dropdownOpen)}
+              className="flex items-center gap-2 p-1 rounded-sm hover:bg-surface-alt transition-colors text-left cursor-pointer border border-transparent hover:border-border"
+              aria-haspopup="true"
+              aria-expanded={dropdownOpen}
+            >
+              {/* Initials avatar */}
+              <div className="w-7 h-7 rounded-sm bg-accent text-white flex items-center justify-center font-semibold text-xs tracking-tight shrink-0">
+                {initials}
+              </div>
+
+              <div className="hidden sm:block leading-tight text-left">
+                <div className="text-xs font-medium text-ink truncate max-w-[130px]">
+                  {user.full_name || 'Inspector R. Sharma'}
+                </div>
+                <div className="text-[10.5px] font-mono-code text-ink-secondary">
+                  {user.badge_id || 'SSB-7741'}
+                </div>
+              </div>
+
+              <ChevronDown className="w-3.5 h-3.5 text-ink-secondary" />
+            </button>
+
+            {/* Dropdown Menu */}
+            {dropdownOpen && (
+              <div className="absolute right-0 mt-1 w-56 bg-surface border border-border rounded shadow-md py-1.5 z-50 animate-in fade-in duration-100">
+                <div className="px-3 py-2 border-b border-border">
+                  <div className="text-xs font-semibold text-ink">{user.full_name || 'Officer'}</div>
+                  <div className="text-[11px] font-mono-code text-ink-secondary">Badge: {user.badge_id || 'SSB-7741'}</div>
+                  <div className="text-[10.5px] text-ink-secondary uppercase tracking-[0.04em] mt-0.5 font-semibold text-accent">
+                    Role: {user.role || 'OFFICER'}
+                  </div>
+                </div>
+
+                <div className="py-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDropdownOpen(false);
+                      onOpenDiagnostics();
+                    }}
+                    className="w-full px-3 py-2 text-xs text-ink flex items-center gap-2 hover:bg-surface-alt transition-colors text-left"
+                  >
+                    <Activity className="w-3.5 h-3.5 text-ink-secondary" />
+                    <span>System Diagnostics</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDropdownOpen(false);
+                      onLogout();
+                    }}
+                    className="w-full px-3 py-2 text-xs text-danger flex items-center gap-2 hover:bg-danger-subtle transition-colors text-left"
+                  >
+                    <LogOut className="w-3.5 h-3.5 text-danger" />
+                    <span>Sign Out Session</span>
+                  </button>
+                </div>
+              </div>
             )}
           </div>
-
-          {/* Active Officer Identity & Sign Out */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              paddingLeft: '12px',
-              borderLeft: '1px solid var(--border-hairline)',
-            }}
-          >
-            <div style={{ textAlign: 'right', lineHeight: 1.25 }}>
-              <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#0f172a' }}>
-                {user.full_name || 'Inspector R. K. Sharma'}
-              </div>
-              <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                <span className="font-mono-code" style={{ fontWeight: 500 }}>
-                  {user.badge_id || 'SSB-7741'}
-                </span>
-                {' · '}
-                <span style={{ textTransform: 'uppercase', letterSpacing: '0.3px', fontWeight: 600 }}>
-                  {user.role || 'OFFICER'}
-                </span>
-              </div>
-            </div>
-
-            <button
-              onClick={onLogout}
-              title="Sign Out Session"
-              style={{
-                padding: '5px',
-                backgroundColor: 'transparent',
-                border: '1px solid var(--border-hairline)',
-                borderRadius: '4px',
-                cursor: 'pointer',
-                color: 'var(--text-muted)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transition: 'all 120ms ease',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = '#fef2f2';
-                e.currentTarget.style.borderColor = '#fecaca';
-                e.currentTarget.style.color = '#b91c1c';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = 'transparent';
-                e.currentTarget.style.borderColor = 'var(--border-hairline)';
-                e.currentTarget.style.color = 'var(--text-muted)';
-              }}
-            >
-              <LogOut style={{ width: '13px', height: '13px' }} />
-            </button>
-          </div>
-        </div>
-      )}
+        )}
+      </div>
     </header>
   );
 }

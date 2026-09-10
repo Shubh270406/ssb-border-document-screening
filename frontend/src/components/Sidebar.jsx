@@ -7,175 +7,192 @@ import {
   BarChart3,
   SlidersHorizontal,
   LayoutDashboard,
-  ShieldCheck,
-  Activity,
-  Lock,
+  X,
 } from 'lucide-react';
 
-export default function Sidebar({ flaggedCount = 0 }) {
-  const navItems = [
+export default function Sidebar({
+  flaggedCount = 0,
+  mobileOpen = false,
+  onCloseMobile,
+}) {
+  const navGroups = [
     {
-      to: '/screening',
-      label: 'Screening',
-      tag: 'HERO',
-      icon: ScanLine,
-      badge: null,
+      title: 'OPERATIONS',
+      items: [
+        {
+          to: '/screening',
+          label: 'Screening',
+          icon: ScanLine,
+        },
+        {
+          to: '/reviews',
+          label: 'Review Queue',
+          icon: FileCheck2,
+          badge: flaggedCount > 0 ? flaggedCount : null,
+        },
+      ],
     },
     {
-      to: '/reviews',
-      label: 'Review Queue',
-      icon: FileCheck2,
-      badge: flaggedCount > 0 ? flaggedCount : null,
-      badgeColor: 'amber',
+      title: 'MONITORING',
+      items: [
+        {
+          to: '/audit',
+          label: 'Audit',
+          icon: ScrollText,
+        },
+        {
+          to: '/analytics',
+          label: 'Analytics',
+          icon: BarChart3,
+        },
+      ],
     },
     {
-      to: '/audit',
-      label: 'Audit Ledger',
-      icon: ScrollText,
-      badge: null,
-    },
-    {
-      to: '/analytics',
-      label: 'Analytics',
-      icon: BarChart3,
-      badge: null,
-    },
-    {
-      to: '/admin',
-      label: 'Administration',
-      icon: SlidersHorizontal,
-      badge: null,
-    },
-    {
-      to: '/dashboard',
-      label: 'Station Overview',
-      icon: LayoutDashboard,
-      badge: null,
+      title: 'ADMIN',
+      items: [
+        {
+          to: '/admin',
+          label: 'Administration',
+          icon: SlidersHorizontal,
+        },
+        {
+          to: '/dashboard',
+          label: 'Station Overview',
+          icon: LayoutDashboard,
+        },
+      ],
     },
   ];
 
+  const renderNavContent = (isRail = false) => (
+    <div className="flex flex-col h-full justify-between py-3">
+      {/* Grouped Navigation Links */}
+      <div className="flex flex-col gap-5">
+        {navGroups.map((group) => (
+          <div key={group.title} className="flex flex-col">
+            {/* Uppercase Group Eyebrow */}
+            {!isRail && (
+              <div className="px-4 py-1 text-[11px] font-semibold tracking-[0.04em] uppercase text-ink-tertiary select-none">
+                {group.title}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-0.5">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    onClick={() => onCloseMobile && onCloseMobile()}
+                    title={isRail ? item.label : undefined}
+                    className={({ isActive }) =>
+                      `flex items-center text-xs font-medium transition-colors select-none group relative ${
+                        isRail
+                          ? 'justify-center h-10 w-full'
+                          : 'justify-between px-4 py-2'
+                      } ${
+                        isActive
+                          ? 'bg-accent-subtle text-accent font-semibold border-l-2 border-accent'
+                          : 'text-ink-secondary hover:text-ink hover:bg-surface-alt border-l-2 border-transparent'
+                      }`
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        <div className={`flex items-center ${isRail ? '' : 'gap-2.5'}`}>
+                          <Icon
+                            className={`w-4 h-4 shrink-0 transition-colors ${
+                              isActive ? 'text-accent' : 'text-ink-secondary group-hover:text-ink'
+                            }`}
+                          />
+                          {!isRail && <span>{item.label}</span>}
+                        </div>
+
+                        {item.badge !== null && item.badge !== undefined && !isRail && (
+                          <span className="font-mono-code tabular-nums text-[10px] font-semibold px-1.5 py-0.2 bg-warning-subtle text-warning border border-[#FDE68A] rounded-sm">
+                            {item.badge}
+                          </span>
+                        )}
+
+                        {item.badge !== null && item.badge !== undefined && isRail && (
+                          <span className="absolute top-1.5 right-2.5 w-2 h-2 rounded-full bg-warning" />
+                        )}
+                      </>
+                    )}
+                  </NavLink>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Security & Lineage Footnote */}
+      {!isRail && (
+        <div className="px-4 py-3 border-t border-border mt-4 text-[11px] text-ink-secondary select-none">
+          <div className="flex items-center gap-1.5 font-medium text-ink">
+            <span className="w-1.5 h-1.5 rounded-full bg-success shrink-0" />
+            <span>Operational Lineage</span>
+          </div>
+          <div className="font-mono-code text-[10px] text-ink-secondary mt-1">
+            SHA-256 Chained
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <aside
-      style={{
-        width: '210px',
-        flexShrink: 0,
-        backgroundColor: 'var(--surface-white)',
-        borderRight: '1px solid var(--border-hairline)',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between',
-        userSelect: 'none',
-        minHeight: 'calc(100vh - 48px)',
-      }}
-    >
-      {/* Navigation Section */}
-      <div style={{ padding: '14px 10px' }}>
+    <>
+      {/* 1. Desktop & Tablet Persistent Sidebar:
+          - Desktop (>=1280px): 224px
+          - Compact Tablet (1024px-1279px): 64px icon rail
+          - Mobile (<768px): Hidden (replaced by mobile drawer)
+      */}
+      <aside className="hidden md:flex flex-col shrink-0 bg-surface border-r border-border h-[calc(100dvh-56px)] select-none w-16 xl:w-56 transition-all duration-150">
+        {/* Render 64px rail on md-lg, 224px on xl */}
+        <div className="block xl:hidden h-full">
+          {renderNavContent(true)}
+        </div>
+        <div className="hidden xl:block h-full">
+          {renderNavContent(false)}
+        </div>
+      </aside>
+
+      {/* 2. Mobile Slide-Over Navigation Drawer (<768px) */}
+      {mobileOpen && (
         <div
-          style={{
-            fontSize: '10px',
-            fontWeight: 700,
-            color: 'var(--text-muted)',
-            letterSpacing: '0.6px',
-            textTransform: 'uppercase',
-            padding: '0 10px 8px',
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex md:hidden bg-black/40 backdrop-blur-[1px] animate-in fade-in duration-150"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && onCloseMobile) onCloseMobile();
           }}
         >
-          Workstation Navigation
-        </div>
-
-        <nav style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                style={({ isActive }) => ({
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '7px 10px',
-                  borderRadius: '5px',
-                  fontSize: '12.5px',
-                  fontWeight: isActive ? 600 : 500,
-                  color: isActive ? '#0f172a' : 'var(--text-body)',
-                  backgroundColor: isActive ? 'var(--navy-accent-light)' : 'transparent',
-                  borderLeft: isActive ? '3px solid #0f172a' : '3px solid transparent',
-                  textDecoration: 'none',
-                  transition: 'all 120ms ease',
-                })}
+          <div className="w-64 bg-surface border-r border-border h-full shadow-lg flex flex-col animate-in slide-in-from-left duration-200">
+            {/* Mobile Drawer Header */}
+            <div className="flex items-center justify-between px-4 h-14 border-b border-border">
+              <div className="text-xs font-bold uppercase tracking-wider text-ink">
+                ECLIPSE Console
+              </div>
+              <button
+                type="button"
+                onClick={onCloseMobile}
+                className="p-1 rounded-sm text-ink-secondary hover:text-ink hover:bg-surface-alt"
+                aria-label="Close navigation"
               >
-                {({ isActive }) => (
-                  <>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
-                      <Icon
-                        style={{
-                          width: '14px',
-                          height: '14px',
-                          color: isActive ? '#0f172a' : 'var(--text-muted)',
-                          strokeWidth: isActive ? 2.2 : 1.8,
-                        }}
-                      />
-                      <span>{item.label}</span>
-                    </div>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-                    {item.badge != null && (
-                      <span
-                        className="tabular-nums"
-                        style={{
-                          fontSize: '10px',
-                          fontWeight: 700,
-                          padding: '1px 6px',
-                          borderRadius: '10px',
-                          backgroundColor: '#fef3c7',
-                          color: '#92400e',
-                          border: '1px solid #fde68a',
-                          lineHeight: 1.2,
-                        }}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </>
-                )}
-              </NavLink>
-            );
-          })}
-        </nav>
-      </div>
-
-      {/* Institutional System Status Footer */}
-      <div
-        style={{
-          padding: '12px 14px',
-          borderTop: '1px solid var(--border-hairline)',
-          backgroundColor: 'var(--surface-neutral)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-          <span
-            style={{
-              width: '6px',
-              height: '6px',
-              borderRadius: '50%',
-              backgroundColor: '#16a34a',
-              boxShadow: '0 0 0 2px rgba(22, 163, 74, 0.2)',
-            }}
-          />
-          <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-main)', letterSpacing: '0.2px' }}>
-            NODE SECURE & ACTIVE
-          </span>
+            {/* Nav content */}
+            <div className="flex-1 overflow-y-auto">
+              {renderNavContent(false)}
+            </div>
+          </div>
         </div>
-        <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', lineHeight: 1.3 }}>
-          SHA-256 Ledger Lineage
-        </div>
-        <div
-          className="font-mono-code"
-          style={{ fontSize: '9.5px', color: 'var(--text-subtle)', marginTop: '4px' }}
-        >
-          SIH26188 · v2.4-PROD
-        </div>
-      </div>
-    </aside>
+      )}
+    </>
   );
 }

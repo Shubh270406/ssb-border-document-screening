@@ -6,62 +6,40 @@ export default function PageHeader({
   badge,
   actions,
   breadcrumbs,
+  className = '',
 }) {
   return (
     <div
-      style={{
-        display: 'flex',
-        alignItems: 'flex-start',
-        justifyContent: 'space-between',
-        paddingBottom: '16px',
-        marginBottom: '20px',
-        borderBottom: '1px solid var(--border-hairline)',
-        gap: '16px',
-        flexWrap: 'wrap',
-      }}
+      className={`flex flex-col sm:flex-row sm:items-start justify-between pb-4 mb-5 border-b border-border gap-3 sm:gap-4 w-full min-w-0 ${className}`}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+      <div className="flex flex-col gap-1 min-w-0">
         {breadcrumbs && (
-          <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
+          <nav aria-label="Breadcrumb" className="text-xs text-ink-secondary flex items-center gap-1.5 mb-0.5">
             {breadcrumbs.map((crumb, idx) => (
               <React.Fragment key={idx}>
-                {idx > 0 && <span style={{ color: 'var(--text-subtle)' }}>/</span>}
+                {idx > 0 && <span className="text-ink-tertiary">/</span>}
                 <span>{crumb}</span>
               </React.Fragment>
             ))}
-          </div>
+          </nav>
         )}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <h1
-            style={{
-              fontSize: '18px',
-              fontWeight: 600,
-              color: 'var(--text-main)',
-              margin: 0,
-              letterSpacing: '-0.02em',
-              lineHeight: 1.2,
-            }}
-          >
+
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <h1 className="text-xl sm:text-2xl font-semibold text-ink tracking-tight">
             {title}
           </h1>
           {badge}
         </div>
+
         {subtitle && (
-          <p
-            style={{
-              fontSize: '12px',
-              color: 'var(--text-muted)',
-              margin: 0,
-              lineHeight: 1.4,
-            }}
-          >
+          <p className="text-xs text-ink-secondary leading-relaxed max-w-3xl">
             {subtitle}
           </p>
         )}
       </div>
 
       {actions && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+        <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
           {actions}
         </div>
       )}

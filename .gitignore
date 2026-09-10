@@ -34,3 +34,7 @@ backend/data/*.sqlite3
 # OS Files
 .DS_Store
 Thumbs.db
+
+# Test & QA Artifacts
+desktop_*.png
+mobile_*.png

@@ -1,268 +1,183 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { resolveAssetUrl } from '../services/api';
-import { Layers, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Layers, AlertTriangle, Check } from 'lucide-react';
+import DocumentViewer from './DocumentViewer';
+import StatusBadge from './ui/StatusBadge';
 
 export default function ForensicsViewer({
   rawDocumentUrl,
   tampering = {},
+  documentType = 'PASSPORT',
+  documentNumber = '',
+  dimensions = { width: 0, height: 0 },
+  className = '',
 }) {
-  const [activeTab, setActiveTab] = useState('original');
-  const [overlayOpacity, setOverlayOpacity] = useState(0.65);
-
-  const elaScore = Math.round(tampering.ela_score || 0);
-  const boundaryScore = Math.round(tampering.boundary_score || 0);
-  const jpegScore = Math.round(tampering.jpeg_score || 0);
-  const overallScore = Math.round(tampering.overall_tampering_score || 0);
-  const exifFlags = tampering.exif_flags || [];
+  const elaScore = Math.round(tampering?.ela_score || 0);
+  const boundaryScore = Math.round(tampering?.boundary_score || 0);
+  const jpegScore = Math.round(tampering?.jpeg_score || 0);
+  const overallScore = Math.round(tampering?.overall_tampering_score || 0);
+  const exifFlags = tampering?.exif_flags || [];
 
   const originalUrl = resolveAssetUrl(rawDocumentUrl);
-  const heatmapUrl = resolveAssetUrl(tampering.heatmap_url || rawDocumentUrl);
-
-  const tabs = [
-    { id: 'original', label: 'Original Scanned' },
-    { id: 'ela', label: 'ELA Heatmap' },
-    { id: 'overlay', label: 'Composite Overlay' },
-    { id: 'signals', label: 'Signal Diagnostics' },
-  ];
+  const heatmapUrl = resolveAssetUrl(tampering?.heatmap_url || rawDocumentUrl);
 
   const signals = [
     {
       name: 'Error Level Analysis (ELA)',
       score: elaScore,
       threshold: 50,
-      description: 'Variance in JPEG multi-pass re-compression rates across document zones.',
-      detection: elaScore >= 50 ? 'Compression divergence identified around portrait/data fields' : 'Uniform recompression artifacts across visual canvas',
+      description: 'Variance in JPEG re-compression rates across document zones.',
+      detection:
+        elaScore >= 50
+          ? 'Compression divergence identified around portrait/data fields'
+          : 'Uniform recompression baseline across visual substrate',
     },
     {
-      name: 'Photo Boundary Discontinuity',
+      name: 'Boundary Edge Discontinuity',
       score: boundaryScore,
       threshold: 50,
-      description: 'Sobel-Laplacian edge gradient continuity around traveler portrait perimeter.',
-      detection: boundaryScore >= 50 ? 'Sharp unnatural gradient cutoffs around photo perimeter' : 'Smooth natural boundary transition between paper substrate & photo',
+      description: 'Sobel-Laplacian edge gradient continuity around portrait perimeter.',
+      detection:
+        boundaryScore >= 50
+          ? 'Sharp unnatural gradient cutoffs around photo frame'
+          : 'Smooth natural substrate gradient transition around photo perimeter',
     },
     {
       name: 'JPEG DCT Grid Consistency',
       score: jpegScore,
       threshold: 50,
       description: 'Alignment and frequency spectrum of 8×8 discrete cosine transform macroblocks.',
-      detection: jpegScore >= 50 ? 'Double-quantization grid shift detected in image blocks' : 'Single-quantization consistent DCT coefficient matrix',
+      detection:
+        jpegScore >= 50
+          ? 'Double-quantization grid shift detected in image blocks'
+          : 'Single-quantization consistent DCT coefficient matrix',
     },
     {
       name: 'EXIF / Metadata Signature',
       score: exifFlags.length > 0 ? 80 : 10,
       threshold: 50,
-      description: 'Header tags, software signatures, camera hardware profiles, timestamp delta.',
-      detection: exifFlags.length > 0 ? exifFlags.join('; ') : 'No editing software tags (Photoshop/GIMP) or metadata anomalies',
+      description: 'Header tags, software signatures, camera hardware profiles.',
+      detection:
+        exifFlags.length > 0
+          ? exifFlags.join('; ')
+          : 'Clean scanner profile; no editing software headers (Photoshop/GIMP)',
     },
   ];
 
   return (
-    <div
-      style={{
-        backgroundColor: 'var(--surface-white)',
-        border: '1px solid var(--border-hairline)',
-        borderRadius: '6px',
-        padding: '16px',
-        fontFamily: 'var(--font-sans)',
-      }}
-    >
-      {/* Header & Mode Switcher */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          paddingBottom: '12px',
-          borderBottom: '1px solid var(--border-hairline)',
-          marginBottom: '14px',
-          flexWrap: 'wrap',
-          gap: '10px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Layers style={{ width: '15px', height: '15px', color: 'var(--navy-accent)' }} />
-          <div>
-            <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-              Document Forensics & Tamper Analysis
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-              Optical forensics composite score: <span className="tabular-nums" style={{ fontWeight: 600, color: overallScore >= 50 ? '#991b1b' : '#166534' }}>{overallScore} / 100</span>
-            </div>
+    <div className={`flex flex-col lg:flex-row gap-4 bg-surface border border-border rounded p-4 ${className}`}>
+      {/* LEFT PANE: Evidence / Page Thumbnail Rail */}
+      <div className="w-full lg:w-48 shrink-0 flex flex-row lg:flex-col gap-2.5 overflow-x-auto lg:overflow-x-visible pb-2 lg:pb-0 select-none">
+        <div className="text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.04em] pb-1 border-b border-border hidden lg:block">
+          Evidence Substrates
+        </div>
+
+        {/* Thumbnail 1: Primary Optical Scan */}
+        <div className="flex flex-col gap-1 shrink-0 w-28 lg:w-full cursor-pointer group">
+          <div className="h-20 lg:h-24 bg-canvas border-2 border-accent rounded-sm overflow-hidden flex items-center justify-center p-1">
+            <img src={originalUrl} alt="Optical Substrate" className="max-h-full max-w-full object-contain" />
+          </div>
+          <div className="text-[10.5px] font-semibold text-ink truncate">
+            01 Optical Scan
+          </div>
+          <div className="text-[9.5px] text-ink-secondary font-mono-code">
+            RAW SUBSTRATE
           </div>
         </div>
 
-        {/* Segmented Control */}
-        <div
-          style={{
-            display: 'flex',
-            backgroundColor: 'var(--surface-neutral)',
-            padding: '2px',
-            borderRadius: '5px',
-            gap: '2px',
-          }}
-        >
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              style={{
-                padding: '4px 11px',
-                fontSize: '11.5px',
-                fontWeight: activeTab === tab.id ? 600 : 500,
-                color: activeTab === tab.id ? 'var(--text-main)' : 'var(--text-muted)',
-                backgroundColor: activeTab === tab.id ? 'var(--surface-white)' : 'transparent',
-                border: 'none',
-                borderRadius: '4px',
-                cursor: 'pointer',
-                boxShadow: activeTab === tab.id ? '0 1px 2px rgba(16,24,40,0.06)' : 'none',
-                transition: 'all 120ms ease',
-              }}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        {/* Thumbnail 2: Forensic Heatmap */}
+        {tampering?.heatmap_url && (
+          <div className="flex flex-col gap-1 shrink-0 w-28 lg:w-full cursor-pointer group">
+            <div className="h-20 lg:h-24 bg-canvas border border-border rounded-sm overflow-hidden flex items-center justify-center p-1">
+              <img src={heatmapUrl} alt="Forensic Heatmap" className="max-h-full max-w-full object-contain" />
+            </div>
+            <div className="text-[10.5px] font-semibold text-ink truncate">
+              02 Tamper Heatmap
+            </div>
+            <div className="text-[9.5px] text-ink-secondary font-mono-code">
+              MULTI-SIGNAL
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Main Content Area */}
-      {activeTab === 'signals' ? (
-        /* Signal Diagnostics Table */
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      {/* CENTER PANE: Document Viewer at Full Size */}
+      <div className="flex-1 min-w-0">
+        <DocumentViewer
+          rawDocumentUrl={rawDocumentUrl}
+          tampering={tampering}
+          documentType={documentType}
+          documentNumber={documentNumber}
+          dimensions={dimensions}
+        />
+      </div>
+
+      {/* RIGHT PANE: Technical Diagnostic Readout Panel */}
+      <div className="w-full lg:w-72 shrink-0 flex flex-col gap-3">
+        <div className="flex items-center justify-between pb-2 border-b border-border">
+          <div className="flex items-center gap-1.5">
+            <Layers className="w-4 h-4 text-accent" />
+            <h4 className="text-xs font-semibold uppercase tracking-[0.04em] text-ink">
+              Signal Diagnostics
+            </h4>
+          </div>
+          <StatusBadge
+            status={overallScore >= 50 ? 'TAMPERED' : 'CLEAN'}
+            type={overallScore >= 50 ? 'danger' : 'success'}
+            size="compact"
+          />
+        </div>
+
+        {/* Overall Forensic Score Readout */}
+        <div className="bg-surface-alt border border-border rounded-sm p-3 flex items-baseline justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">
+            Tampering Score
+          </span>
+          <div className="flex items-baseline gap-1">
+            <span className={`font-mono-code text-lg font-bold tabular-nums ${overallScore >= 50 ? 'text-danger' : 'text-success'}`}>
+              {overallScore}
+            </span>
+            <span className="text-[11px] font-mono-code text-ink-secondary">/ 100</span>
+          </div>
+        </div>
+
+        {/* 4 Signals Diagnostic List */}
+        <div className="flex flex-col gap-2">
           {signals.map((sig) => {
             const isAnomaly = sig.score >= sig.threshold;
             return (
               <div
                 key={sig.name}
-                style={{
-                  padding: '10px 14px',
-                  backgroundColor: isAnomaly ? 'var(--status-red-bg)' : '#fbfcfd',
-                  border: `1px solid ${isAnomaly ? 'var(--status-red-border)' : 'var(--border-hairline)'}`,
-                  borderRadius: '4px',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'flex-start',
-                  gap: '12px',
-                }}
+                className={`p-2.5 rounded-sm border text-xs flex flex-col gap-1 ${
+                  isAnomaly ? 'bg-danger-subtle border-[#FECACA]' : 'bg-surface-alt border-border'
+                }`}
               >
-                <div style={{ flex: 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 font-semibold">
                     {isAnomaly ? (
-                      <AlertTriangle style={{ width: '13px', height: '13px', color: '#991b1b' }} />
+                      <AlertTriangle className="w-3.5 h-3.5 text-danger shrink-0" />
                     ) : (
-                      <CheckCircle2 style={{ width: '13px', height: '13px', color: '#166534' }} />
+                      <Check className="w-3.5 h-3.5 text-success stroke-[2.5] shrink-0" />
                     )}
-                    <span style={{ fontSize: '12px', fontWeight: 600, color: isAnomaly ? '#991b1b' : 'var(--text-main)' }}>
-                      {sig.name}
-                    </span>
+                    <span className={isAnomaly ? 'text-danger' : 'text-ink'}>{sig.name}</span>
                   </div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '3px' }}>
-                    {sig.description}
-                  </div>
-                  <div style={{ fontSize: '11px', fontWeight: 500, color: isAnomaly ? '#7f1d1d' : '#334155' }}>
-                    Findings: {sig.detection}
-                  </div>
+                  <span className={`font-mono-code font-bold tabular-nums ${isAnomaly ? 'text-danger' : 'text-success'}`}>
+                    {sig.score}/100
+                  </span>
                 </div>
 
-                <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                  <div className="tabular-nums" style={{ fontSize: '13px', fontWeight: 700, color: isAnomaly ? '#991b1b' : '#166534' }}>
-                    {sig.score} / 100
-                  </div>
-                  <div style={{ fontSize: '10px', color: isAnomaly ? '#b91c1c' : '#15803d', fontWeight: 600 }}>
-                    {isAnomaly ? 'ANOMALY DETECTED' : 'NORMAL'}
-                  </div>
+                <p className="text-[11px] text-ink-secondary leading-tight">
+                  {sig.description}
+                </p>
+
+                <div className="text-[10.5px] font-medium pt-1 border-t border-border/50 text-ink">
+                  Result: {sig.detection}
                 </div>
               </div>
             );
           })}
         </div>
-      ) : (
-        /* Image Viewer Pane */
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <div
-            style={{
-              position: 'relative',
-              backgroundColor: '#0f172a',
-              borderRadius: '5px',
-              minHeight: '260px',
-              maxHeight: '340px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              overflow: 'hidden',
-              border: '1px solid var(--border-hairline)',
-              padding: '12px',
-            }}
-          >
-            {activeTab === 'original' && (
-              <img
-                src={originalUrl}
-                alt="Original Document"
-                style={{ maxHeight: '310px', maxWidth: '100%', objectFit: 'contain', borderRadius: '3px' }}
-              />
-            )}
-
-            {activeTab === 'ela' && (
-              <img
-                src={heatmapUrl}
-                alt="ELA Tamper Heatmap"
-                style={{ maxHeight: '310px', maxWidth: '100%', objectFit: 'contain', borderRadius: '3px' }}
-              />
-            )}
-
-            {activeTab === 'overlay' && (
-              <div style={{ position: 'relative', display: 'inline-block', maxHeight: '310px' }}>
-                <img
-                  src={originalUrl}
-                  alt="Base Document"
-                  style={{ maxHeight: '310px', maxWidth: '100%', objectFit: 'contain', borderRadius: '3px' }}
-                />
-                <img
-                  src={heatmapUrl}
-                  alt="Heatmap Overlay"
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'contain',
-                    borderRadius: '3px',
-                    opacity: overlayOpacity,
-                    mixBlendMode: 'screen',
-                    pointerEvents: 'none',
-                  }}
-                />
-              </div>
-            )}
-          </div>
-
-          {/* Overlay controls or image metadata */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-muted)' }}>
-            <div>
-              {activeTab === 'original' && 'Standard optical capture for visual validation & OCR zone verification.'}
-              {activeTab === 'ela' && 'Error Level Analysis reveals compression level variance in modified sections.'}
-              {activeTab === 'overlay' && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span>Blend Opacity:</span>
-                  <input
-                    type="range"
-                    min="0.1"
-                    max="0.9"
-                    step="0.05"
-                    value={overlayOpacity}
-                    onChange={(e) => setOverlayOpacity(parseFloat(e.target.value))}
-                    style={{ width: '100px', cursor: 'pointer' }}
-                  />
-                  <span className="tabular-nums font-mono-code">{Math.round(overlayOpacity * 100)}%</span>
-                </div>
-              )}
-            </div>
-
-            <span className="font-mono-code" style={{ fontSize: '10px' }}>
-              RESOLUTION · STANDARDIZED
-            </span>
-          </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 }

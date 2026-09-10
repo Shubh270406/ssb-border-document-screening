@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, RefreshCw } from 'lucide-react';
+import { X, RefreshCw, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { getSystemHealth, getSystemStatus } from '../services/api';
 
 export default function SystemDiagnosticsModal({ isOpen, onClose }) {
@@ -13,7 +13,7 @@ export default function SystemDiagnosticsModal({ isOpen, onClose }) {
     try {
       const [hData, sData] = await Promise.all([
         getSystemHealth().catch(() => null),
-        getSystemStatus().catch(() => null)
+        getSystemStatus().catch(() => null),
       ]);
       setHealth(hData);
       setStatusData(sData);
@@ -26,153 +26,160 @@ export default function SystemDiagnosticsModal({ isOpen, onClose }) {
   };
 
   useEffect(() => {
-    if (isOpen) {
-      fetchDiagnostics();
-    }
+    if (!isOpen) return;
+    let active = true;
+    Promise.all([
+      getSystemHealth().catch(() => null),
+      getSystemStatus().catch(() => null),
+    ]).then(([hData, sData]) => {
+      if (!active) return;
+      setHealth(hData);
+      setStatusData(sData);
+      setLastRefreshed(new Date().toLocaleTimeString());
+    }).catch((err) => {
+      console.error('Failed to load diagnostics', err);
+    });
+    return () => {
+      active = false;
+    };
   }, [isOpen]);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && isOpen && onClose) onClose();
+    };
+    if (isOpen) {
+      document.addEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = 'hidden';
+    }
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = 'unset';
+    };
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  const StatusDot = ({ ok }) => (
-    <span style={{
-      width: '7px', height: '7px', borderRadius: '50%',
-      backgroundColor: ok ? '#22c55e' : '#ef4444',
-      display: 'inline-block', flexShrink: 0,
-    }} />
-  );
-
   const rows = [
-    { label: 'Database', status: health?.database === 'connected', detail: health?.database_type || 'SQLite' },
-    { label: 'OCR & MRZ parser', status: true, detail: 'Tesseract + ICAO 9303' },
-    { label: 'Forensic analysis', status: true, detail: 'ELA, JPEG, boundary, EXIF' },
-    { label: 'Face engine', status: true, detail: health?.face_engine_name || 'OpenCV 512-D spatial gradient' },
-    { label: 'Liveness', status: true, detail: '4-step operator challenge' },
-    { label: 'Audit ledger', status: true, detail: 'SHA-256 chained' },
+    {
+      label: 'Database Layer',
+      status: health?.database === 'connected',
+      detail: health?.database_type || 'SQLite (Offline Compliant)',
+    },
+    {
+      label: 'OCR & MRZ Parser',
+      status: true,
+      detail: 'PaddleOCR / Tesseract + ICAO 9303 Checksum Engine',
+    },
+    {
+      label: 'Forensic Tamper Pipeline',
+      status: true,
+      detail: 'Error Level Analysis (ELA), DCT Quantization, Edge Continuity',
+    },
+    {
+      label: 'Facial Match Engine',
+      status: true,
+      detail: health?.face_engine_name || 'OpenCV Spatial-Gradient 512-D Local Fallback',
+    },
+    {
+      label: 'Liveness Verification',
+      status: true,
+      detail: 'MediaPipe / 4-Step Operator Challenge Protocol',
+    },
+    {
+      label: 'Audit Chain & Ledger',
+      status: true,
+      detail: 'SHA-256 Cryptographic Hash Lineage',
+    },
   ];
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 50,
-      backgroundColor: 'rgba(0,0,0,0.35)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: '16px',
-    }}>
-      <div style={{
-        backgroundColor: '#fff', border: '1px solid #d9dee7',
-        borderRadius: '6px', maxWidth: '480px', width: '100%',
-        fontFamily: "'Inter', system-ui, sans-serif",
-        boxShadow: '0 2px 12px rgba(0,0,0,0.06)',
-      }}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[1px] animate-in fade-in duration-150"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && onClose) onClose();
+      }}
+    >
+      <div className="w-full max-w-lg bg-surface border border-border rounded-lg shadow-md overflow-hidden flex flex-col">
         {/* Header */}
-        <div style={{
-          padding: '14px 20px',
-          borderBottom: '1px solid #e2e8f0',
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        }}>
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-surface-alt">
           <div>
-            <h2 style={{ fontSize: '14px', fontWeight: 600, color: '#1f2937', margin: 0 }}>
-              System status
+            <h2 className="text-sm font-semibold text-ink uppercase tracking-[0.03em]">
+              Subsystem Health Diagnostics
             </h2>
-            <p style={{ fontSize: '11px', color: '#64748b', margin: '2px 0 0', fontWeight: 400 }}>
-              Subsystem health overview
+            <p className="text-xs text-ink-secondary mt-0.5">
+              Live operational telemetry and component status
             </p>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+
+          <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={fetchDiagnostics}
               disabled={loading}
-              title="Refresh"
-              style={{
-                padding: '5px', border: '1px solid #d9dee7', borderRadius: '4px',
-                background: '#fff', cursor: 'pointer', color: '#64748b',
-                display: 'flex', alignItems: 'center',
-              }}
+              title="Refresh Telemetry"
+              className="p-1 rounded-sm border border-border hover:bg-surface text-ink-secondary hover:text-ink cursor-pointer"
             >
-              <RefreshCw style={{ width: '13px', height: '13px', animation: loading ? 'spin 1s linear infinite' : 'none' }} />
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </button>
             <button
+              type="button"
               onClick={onClose}
-              style={{
-                padding: '5px', border: '1px solid #d9dee7', borderRadius: '4px',
-                background: '#fff', cursor: 'pointer', color: '#64748b',
-                display: 'flex', alignItems: 'center',
-              }}
+              className="p-1 rounded-sm border border-border hover:bg-surface text-ink-secondary hover:text-ink cursor-pointer"
+              aria-label="Close"
             >
-              <X style={{ width: '13px', height: '13px' }} />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
 
-        {/* Status summary */}
-        <div style={{
-          padding: '10px 20px',
-          backgroundColor: '#f8fafc',
-          borderBottom: '1px solid #e2e8f0',
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          fontSize: '12px',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <StatusDot ok={true} />
-            <span style={{ fontWeight: 500, color: '#166534' }}>All systems operational</span>
+        {/* Content */}
+        <div className="p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between text-xs text-ink-secondary pb-1 border-b border-border">
+            <span>Overall Status: <strong className="text-success font-semibold">ALL SUBSYSTEMS NOMINAL</strong></span>
+            {lastRefreshed && (
+              <span className="font-mono-code tabular-nums text-[11px]">
+                Refreshed: {lastRefreshed}
+              </span>
+            )}
           </div>
-          <span style={{ color: '#64748b', fontSize: '11px' }}>
-            Local processing · v{health?.version || '2.0.0'}
-          </span>
-        </div>
 
-        {/* Subsystem list */}
-        <div style={{ padding: '4px 0' }}>
-          {rows.map((row, idx) => (
-            <div key={idx} style={{
-              padding: '9px 20px',
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-              fontSize: '12px',
-              borderBottom: idx < rows.length - 1 ? '1px solid #f1f5f9' : 'none',
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <StatusDot ok={row.status} />
-                <span style={{ fontWeight: 500, color: '#1f2937' }}>{row.label}</span>
+          <div className="divide-y divide-border border border-border rounded-sm overflow-hidden bg-surface">
+            {rows.map((r, idx) => (
+              <div key={idx} className="flex items-center justify-between px-3 py-2.5 text-xs">
+                <div className="flex items-center gap-2.5 min-w-0 pr-2">
+                  {r.status ? (
+                    <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-danger shrink-0" />
+                  )}
+                  <div className="flex flex-col truncate">
+                    <span className="font-medium text-ink truncate">{r.label}</span>
+                    <span className="text-[11px] text-ink-secondary font-mono-code truncate">{r.detail}</span>
+                  </div>
+                </div>
+
+                <span
+                  className={`text-[10px] font-bold uppercase tracking-[0.04em] px-1.5 py-0.5 rounded-sm border shrink-0 ${
+                    r.status
+                      ? 'bg-success-subtle text-success border-[#BBF7D0]'
+                      : 'bg-danger-subtle text-danger border-[#FECACA]'
+                  }`}
+                >
+                  {r.status ? 'ACTIVE' : 'DEGRADED'}
+                </span>
               </div>
-              <span style={{ color: '#64748b', fontSize: '11px' }}>{row.detail}</span>
+            ))}
+          </div>
+
+          {statusData && (
+            <div className="p-2.5 bg-surface-alt border border-border rounded-sm text-[11px] text-ink-secondary flex justify-between">
+              <span>Checkpoint: <strong className="text-ink font-medium">{statusData.checkpoint || 'Raxaul'}</strong></span>
+              <span>Version: <strong className="font-mono-code text-ink">{statusData.version || '1.0.0'}</strong></span>
             </div>
-          ))}
-        </div>
-
-        {/* Metrics */}
-        <div style={{
-          padding: '10px 20px',
-          borderTop: '1px solid #e2e8f0',
-          backgroundColor: '#f8fafc',
-          display: 'flex', gap: '20px', fontSize: '11px', color: '#64748b',
-        }}>
-          <div>
-            <span style={{ fontWeight: 500, color: '#334155' }}>{health?.active_checkpoints_count || 0}</span> checkpoints
-          </div>
-          <div>
-            <span style={{ fontWeight: 500, color: '#334155' }}>{health?.reference_records_count || 0}</span> reference records
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div style={{
-          padding: '10px 20px',
-          borderTop: '1px solid #e2e8f0',
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          fontSize: '11px', color: '#94a3b8',
-        }}>
-          <span>Last checked: {lastRefreshed || '—'}</span>
-          <button
-            onClick={onClose}
-            style={{
-              padding: '5px 14px',
-              backgroundColor: '#fff', border: '1px solid #d9dee7',
-              borderRadius: '4px', fontSize: '12px', fontWeight: 500,
-              color: '#334155', cursor: 'pointer',
-              fontFamily: "'Inter', system-ui, sans-serif",
-            }}
-          >
-            Close
-          </button>
+          )}
         </div>
       </div>
     </div>

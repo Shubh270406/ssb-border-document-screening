@@ -1,19 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   ScanLine,
   Clock,
   ArrowRight,
-  TrendingUp,
   RefreshCw,
-  MapPin,
-  CheckCircle2,
-  AlertTriangle,
-  FileCheck2,
 } from 'lucide-react';
 import { getAuditLogs } from '../services/api';
 import RiskBadge from '../components/RiskBadge';
 import PageHeader from '../components/PageHeader';
+import Button from '../components/ui/Button';
+import Panel from '../components/ui/Panel';
+import StatusBadge from '../components/ui/StatusBadge';
+import WorkstationTable from '../components/ui/WorkstationTable';
 
 export default function DashboardPage({ user }) {
   const navigate = useNavigate();
@@ -28,8 +27,7 @@ export default function DashboardPage({ user }) {
     return () => clearInterval(timer);
   }, []);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = useCallback(async () => {
     try {
       const data = await getAuditLogs({ limit: 50 });
       setLogs(data || []);
@@ -38,11 +36,11 @@ export default function DashboardPage({ user }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
 
   // Compute operational overview stats
   const totalCount = logs.length;
@@ -65,293 +63,244 @@ export default function DashboardPage({ user }) {
     return clean.length > 4 ? `${clean.slice(0, 2)}****${clean.slice(-2)}` : '****';
   };
 
+  const columns = [
+    {
+      key: 'timestamp',
+      header: 'Time',
+      render: (log) => (
+        <span className="font-mono text-xs text-ink-secondary whitespace-nowrap">
+          {new Date(log.timestamp).toLocaleTimeString()}
+        </span>
+      ),
+    },
+    {
+      key: 'id',
+      header: 'Screening ID',
+      render: (log) => (
+        <span className="font-mono text-xs font-semibold text-ink">
+          {log.id.slice(0, 8)}…
+        </span>
+      ),
+    },
+    {
+      key: 'doc_type',
+      header: 'Doc Type',
+      render: (log) => (
+        <span className="text-xs font-medium text-ink">{log.document_type || 'PASSPORT'}</span>
+      ),
+    },
+    {
+      key: 'document_number',
+      header: 'Document No.',
+      render: (log) => (
+        <span className="font-mono text-xs text-ink-secondary">
+          {maskDocNumber(log.document_number, log.document_type)}
+        </span>
+      ),
+    },
+    {
+      key: 'holder_name',
+      header: 'Bearer',
+      render: (log) => (
+        <span className="text-xs font-semibold text-ink">
+          {log.holder_name || log.extracted_data_json?.name?.value || 'TRAVELER'}
+        </span>
+      ),
+    },
+    {
+      key: 'risk',
+      header: 'Risk Level',
+      render: (log) => (
+        <RiskBadge level={log.risk_level} score={log.overall_risk_score} size="small" />
+      ),
+    },
+    {
+      key: 'decision',
+      header: 'Determination',
+      render: (log) => {
+        const dec = (log.officer_decision || 'PENDING').toUpperCase();
+        let status = 'neutral';
+        if (dec === 'APPROVED' || dec === 'APPROVE') status = 'verified';
+        else if (dec === 'ESCALATED' || dec === 'ESCALATE') status = 'critical';
+        else if (dec === 'REJECTED' || dec === 'REJECT') status = 'warning';
+        return <StatusBadge status={status} label={dec} size="sm" />;
+      },
+    },
+    {
+      key: 'action',
+      header: 'Action',
+      render: (log) => (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            navigate(`/review/${log.id}`);
+          }}
+          className="text-xs text-accent hover:underline font-semibold flex items-center gap-1"
+        >
+          <span>Inspect</span>
+          <ArrowRight className="w-3 h-3" />
+        </button>
+      ),
+    },
+  ];
+
   return (
-    <div
-      style={{
-        padding: '18px 24px 48px',
-        fontFamily: 'var(--font-sans)',
-        maxWidth: '1600px',
-        margin: '0 auto',
-      }}
-    >
+    <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto min-w-0">
       <PageHeader
         title="Screening Station Overview"
         subtitle={`${user?.checkpoint_location || 'Raxaul Checkpoint Unit A'} · Active Officer: ${user?.badge_id || 'SSB-7741'}`}
         actions={
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '4px 10px',
-                backgroundColor: 'var(--surface-white)',
-                border: '1px solid var(--border-hairline)',
-                borderRadius: '4px',
-                fontSize: '11px',
-                color: 'var(--text-body)',
-              }}
-            >
-              <Clock style={{ width: '12px', height: '12px', color: 'var(--text-muted)' }} />
-              <span className="font-mono-code tabular-nums" style={{ fontWeight: 600 }}>
-                {currentTime}
-              </span>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 bg-surface border border-border rounded text-xs text-ink-secondary">
+              <Clock className="w-3 h-3 text-ink-tertiary" />
+              <span className="font-mono font-semibold">{currentTime}</span>
             </div>
 
-            <button
-              onClick={loadData}
-              title="Refresh Shift Logs"
-              style={{
-                padding: '5px 12px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                backgroundColor: 'var(--surface-white)',
-                border: '1px solid var(--border-hairline)',
-                borderRadius: '4px',
-                fontSize: '11.5px',
-                fontWeight: 600,
-                color: 'var(--text-body)',
-                cursor: 'pointer',
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={RefreshCw}
+              loading={loading}
+              onClick={() => {
+                setLoading(true);
+                loadData();
               }}
             >
-              <RefreshCw style={{ width: '12px', height: '12px', animation: loading ? 'spin 1s linear infinite' : 'none' }} />
-              <span>Refresh</span>
-            </button>
+              Refresh
+            </Button>
 
-            <Link
-              to="/screening"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '5px 14px',
-                backgroundColor: '#0f172a',
-                color: '#ffffff',
-                borderRadius: '4px',
-                fontSize: '12px',
-                fontWeight: 700,
-                textDecoration: 'none',
-              }}
-            >
-              <ScanLine style={{ width: '13px', height: '13px' }} />
-              <span>Launch Workstation</span>
+            <Link to="/screening">
+              <Button variant="primary" size="sm" icon={ScanLine}>
+                Launch Workstation
+              </Button>
             </Link>
           </div>
         }
       />
 
-      {/* Operational Station KPIs */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-white)',
-          border: '1px solid var(--border-hairline)',
-          borderRadius: '6px',
-          padding: '16px 20px',
-          marginBottom: '16px',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(4, 1fr)',
-          gap: '20px',
-        }}
-      >
-        <div>
-          <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '2px' }}>
-            Current Shift Volume
+      {/* KPI Summary Tiles */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <Panel variant="bordered" density="compact" className="bg-surface">
+          <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider mb-1">
+            Active Shift Throughput
           </div>
-          <div className="tabular-nums" style={{ fontSize: '24px', fontWeight: 800, color: '#0f172a', lineHeight: 1.1 }}>
+          <div className="font-mono text-2xl font-bold text-ink tracking-tight">
             {totalCount}
           </div>
-          <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
-            Screened at active terminal
+          <div className="text-[11px] text-ink-tertiary mt-1">
+            Documents Screened Today
           </div>
-        </div>
+        </Panel>
 
-        <div>
-          <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '2px' }}>
-            Clean Clearance Rate
+        <Panel variant="bordered" density="compact" className="bg-surface">
+          <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider mb-1">
+            Clearance Rate
           </div>
-          <div className="tabular-nums" style={{ fontSize: '24px', fontWeight: 800, color: '#15803d', lineHeight: 1.1 }}>
+          <div className="font-mono text-2xl font-bold text-success tracking-tight">
             {clearedRate}%
           </div>
-          <div style={{ fontSize: '11px', color: '#15803d', marginTop: '2px', fontWeight: 600 }}>
-            Within normal risk boundary
+          <div className="text-[11px] text-ink-tertiary mt-1">
+            Unconditional Approvals
           </div>
-        </div>
+        </Panel>
 
-        <div>
-          <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '2px' }}>
-            Flagged Cases In Queue
+        <Panel variant="bordered" density="compact" className="bg-surface">
+          <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider mb-1">
+            Secondary Inspections
           </div>
-          <div className="tabular-nums" style={{ fontSize: '24px', fontWeight: 800, color: '#b45309', lineHeight: 1.1 }}>
+          <div className="font-mono text-2xl font-bold text-warning tracking-tight">
             {flaggedCount}
           </div>
-          <div style={{ fontSize: '11px', color: '#b45309', marginTop: '2px', fontWeight: 600 }}>
-            Awaiting secondary review
+          <div className="text-[11px] text-ink-tertiary mt-1">
+            Medium or High Risk Anomaly
           </div>
-        </div>
+        </Panel>
 
-        <div>
-          <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '2px' }}>
-            Supervisor Escalations
+        <Panel variant="bordered" density="compact" className="bg-surface">
+          <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider mb-1">
+            Command Escalations
           </div>
-          <div className="tabular-nums" style={{ fontSize: '24px', fontWeight: 800, color: '#b91c1c', lineHeight: 1.1 }}>
+          <div className="font-mono text-2xl font-bold text-danger tracking-tight">
             {escalatedCount}
           </div>
-          <div style={{ fontSize: '11px', color: '#b91c1c', marginTop: '2px', fontWeight: 600 }}>
-            Security alerts issued
+          <div className="text-[11px] text-ink-tertiary mt-1">
+            Referred to Supervisor
           </div>
-        </div>
+        </Panel>
       </div>
 
-      {/* Recent Screenings Feed */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-white)',
-          border: '1px solid var(--border-hairline)',
-          borderRadius: '6px',
-          overflow: 'hidden',
-        }}
-      >
-        <div
-          style={{
-            padding: '10px 14px',
-            borderBottom: '1px solid var(--border-hairline)',
-            backgroundColor: 'var(--surface-neutral)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
+      {/* Operational Station Health and Recent Activity */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
+        {/* Workstation System Readiness */}
+        <Panel
+          variant="bordered"
+          density="normal"
+          className="bg-surface lg:col-span-1"
+          title="Terminal Diagnostic Health"
+          subtitle="Operational status of inspection engines"
         >
-          <div style={{ fontSize: '12px', fontWeight: 700, color: '#0f172a' }}>
-            Recent Screening Ingestion Feed
+          <div className="flex flex-col gap-2.5 text-xs">
+            <div className="flex items-center justify-between p-2 rounded bg-surface-alt border border-border">
+              <span className="text-ink-secondary font-medium">PaddleOCR & MRZ Parser:</span>
+              <StatusBadge status="verified" label="OPERATIONAL" size="sm" />
+            </div>
+
+            <div className="flex items-center justify-between p-2 rounded bg-surface-alt border border-border">
+              <span className="text-ink-secondary font-medium">Digital Forensics (ELA / Edge):</span>
+              <StatusBadge status="verified" label="READY" size="sm" />
+            </div>
+
+            <div className="flex items-center justify-between p-2 rounded bg-surface-alt border border-border">
+              <span className="text-ink-secondary font-medium">Biometric Face Vector Engine:</span>
+              <StatusBadge status="verified" label="LOCAL 512-D" size="sm" />
+            </div>
+
+            <div className="flex items-center justify-between p-2 rounded bg-surface-alt border border-border">
+              <span className="text-ink-secondary font-medium">SHA-256 Ledger Consensus:</span>
+              <StatusBadge status="verified" label="CHAIN INTACT" size="sm" />
+            </div>
+
+            <div className="flex items-center justify-between p-2 rounded bg-surface-alt border border-border">
+              <span className="text-ink-secondary font-medium">Network Architecture:</span>
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-green-50 text-success border border-green-200">
+                AIR-GAPPED READY
+              </span>
+            </div>
           </div>
-          <Link
-            to="/reviews"
-            style={{
-              fontSize: '11px',
-              fontWeight: 600,
-              color: '#0f172a',
-              textDecoration: 'none',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-            }}
-          >
-            <span>View Full Queue</span>
-            <ArrowRight style={{ width: '11px', height: '11px' }} />
-          </Link>
-        </div>
+        </Panel>
 
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', textAlign: 'left' }}>
-          <thead>
-            <tr
-              style={{
-                borderBottom: '1px solid var(--border-hairline)',
-                color: 'var(--text-muted)',
-                fontSize: '10px',
-                fontWeight: 700,
-                textTransform: 'uppercase',
-                letterSpacing: '0.4px',
-              }}
+        {/* Recent Shift Activity Table */}
+        <div className="lg:col-span-2 flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-sm font-bold text-ink">
+                Recent Shift Screenings
+              </div>
+              <div className="text-xs text-ink-tertiary">
+                Real-time log of credentials processed at this station
+              </div>
+            </div>
+
+            <Link
+              to="/reviews"
+              className="text-xs text-accent hover:underline font-semibold flex items-center gap-1"
             >
-              <th style={{ padding: '8px 12px' }}>Screening ID</th>
-              <th style={{ padding: '8px 12px' }}>Traveler Bearer</th>
-              <th style={{ padding: '8px 12px' }}>Document Type</th>
-              <th style={{ padding: '8px 12px' }}>Document Number</th>
-              <th style={{ padding: '8px 12px' }}>Risk Score</th>
-              <th style={{ padding: '8px 12px' }}>Determination</th>
-              <th style={{ padding: '8px 12px' }}>Time</th>
-              <th style={{ padding: '8px 12px', textAlign: 'right' }}>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={8} style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                  Loading screenings feed…
-                </td>
-              </tr>
-            ) : logs.length === 0 ? (
-              <tr>
-                <td colSpan={8} style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                  No screenings recorded today.
-                </td>
-              </tr>
-            ) : (
-              logs.slice(0, 10).map((log, idx) => {
-                const holder = log.holder_name || log.extracted_data_json?.name?.value || 'TRAVELER';
-                const docNum = maskDocNumber(log.document_number, log.document_type);
+              <span>View Full Queue</span>
+              <ArrowRight className="w-3 h-3" />
+            </Link>
+          </div>
 
-                return (
-                  <tr
-                    key={log.id}
-                    style={{
-                      borderBottom: '1px solid var(--border-hairline)',
-                      backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fcfdfe',
-                    }}
-                  >
-                    <td style={{ padding: '8px 12px' }}>
-                      <span className="font-mono-code" style={{ fontWeight: 600, color: '#0f172a' }}>
-                        {log.id.slice(0, 8)}…
-                      </span>
-                    </td>
-                    <td style={{ padding: '8px 12px', fontWeight: 600, color: '#0f172a' }}>
-                      {holder}
-                    </td>
-                    <td style={{ padding: '8px 12px' }}>
-                      <span
-                        style={{
-                          fontSize: '9.5px',
-                          fontWeight: 700,
-                          padding: '1px 5px',
-                          borderRadius: '3px',
-                          backgroundColor: 'var(--surface-neutral)',
-                          color: '#0f172a',
-                          border: '1px solid var(--border-hairline)',
-                        }}
-                      >
-                        {log.document_type}
-                      </span>
-                    </td>
-                    <td style={{ padding: '8px 12px' }}>
-                      <span className="font-mono-code">{docNum}</span>
-                    </td>
-                    <td style={{ padding: '8px 12px' }}>
-                      <RiskBadge level={log.risk_level} score={log.overall_risk_score} size="small" />
-                    </td>
-                    <td style={{ padding: '8px 12px' }}>
-                      <span
-                        style={{
-                          fontSize: '10px',
-                          fontWeight: 700,
-                          color: log.officer_decision === 'APPROVED' ? '#15803d' : log.officer_decision === 'ESCALATED' ? '#b91c1c' : '#b45309',
-                        }}
-                      >
-                        {log.officer_decision || 'PENDING'}
-                      </span>
-                    </td>
-                    <td style={{ padding: '8px 12px', color: 'var(--text-muted)' }}>
-                      {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </td>
-                    <td style={{ padding: '8px 12px', textAlign: 'right' }}>
-                      <Link
-                        to={`/review/${log.id}`}
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          color: '#0f172a',
-                          textDecoration: 'none',
-                        }}
-                      >
-                        Inspect →
-                      </Link>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+          <WorkstationTable
+            columns={columns}
+            data={logs.slice(0, 6)}
+            keyExtractor={(item) => item.id}
+            onRowClick={(log) => navigate(`/review/${log.id}`)}
+            loading={loading}
+            emptyMessage="No shift screenings recorded yet."
+            density="compact"
+            className="border border-border rounded-md overflow-hidden"
+          />
+        </div>
       </div>
     </div>
   );

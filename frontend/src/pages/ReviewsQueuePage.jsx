@@ -4,11 +4,14 @@ import {
   Search,
   ArrowRight,
   ScanLine,
-  X,
+  RefreshCw,
 } from 'lucide-react';
-import { getAuditLogs, getCheckpoints, resolveAssetUrl } from '../services/api';
-import RiskBadge from '../components/RiskBadge';
+import { getAuditLogs, getCheckpoints } from '../services/api';
 import PageHeader from '../components/PageHeader';
+import WorkstationTable from '../components/ui/WorkstationTable';
+import StatusBadge from '../components/ui/StatusBadge';
+import Drawer from '../components/ui/Drawer';
+import Button from '../components/ui/Button';
 
 export default function ReviewsQueuePage() {
   const [logs, setLogs] = useState([]);
@@ -22,14 +25,13 @@ export default function ReviewsQueuePage() {
   const [docTypeFilter, setDocTypeFilter] = useState('');
   const [checkpointFilter, setCheckpointFilter] = useState('');
 
-  // Selected screening for rapid slide-over inspection drawer
+  // Selected screening for slide-over drawer
   const [selectedLog, setSelectedLog] = useState(null);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = React.useCallback(async () => {
     try {
       const [logsData, cpData] = await Promise.all([
-        getAuditLogs({ limit: 120 }).catch(() => []),
+        getAuditLogs({ limit: 150 }).catch(() => []),
         getCheckpoints().catch(() => []),
       ]);
       setLogs(logsData || []);
@@ -39,11 +41,11 @@ export default function ReviewsQueuePage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
 
   const maskDocNumber = (num, type) => {
     if (!num || num === 'NOT_DETECTED') return '—';
@@ -56,27 +58,16 @@ export default function ReviewsQueuePage() {
 
   const getPrimaryReason = (log) => {
     const flags = log.validation_flags_json || [];
-    if (flags.length > 0 && flags[0]?.human_explanation) {
-      return flags[0].human_explanation;
-    }
-    if (flags.length > 0 && flags[0]?.message) {
-      return flags[0].message;
-    }
-    if (log.tampering_score >= 50) {
-      return `Forensic tamper anomaly (${Math.round(log.tampering_score)}/100)`;
-    }
-    if (log.face_match_score < 70) {
-      return `Biometric delta (${Math.round(log.face_match_score)}% similarity)`;
-    }
-    if (log.risk_level === 'HIGH') {
-      return 'Multi-signal threshold exceeded';
-    }
+    if (flags.length > 0 && flags[0]?.human_explanation) return flags[0].human_explanation;
+    if (flags.length > 0 && flags[0]?.message) return flags[0].message;
+    if (log.tampering_score >= 50) return `Forensic tamper anomaly (${Math.round(log.tampering_score)}/100)`;
+    if (log.face_match_score < 70) return `Biometric delta (${Math.round(log.face_match_score)}% similarity)`;
+    if (log.risk_level === 'HIGH') return 'Multi-signal risk threshold exceeded';
     return 'Standard verification routine';
   };
 
   // Filter application
   const filteredLogs = logs.filter((log) => {
-    // Risk Filter
     if (riskFilter === 'flagged') {
       if (log.risk_level !== 'HIGH' && log.risk_level !== 'MEDIUM') return false;
     } else if (riskFilter === 'high') {
@@ -87,7 +78,6 @@ export default function ReviewsQueuePage() {
       if (log.risk_level !== 'LOW') return false;
     }
 
-    // Status Filter
     if (statusFilter) {
       const dec = (log.officer_decision || 'PENDING').toUpperCase();
       if (statusFilter === 'PENDING' && dec !== 'PENDING') return false;
@@ -96,17 +86,12 @@ export default function ReviewsQueuePage() {
       if (statusFilter === 'REJECTED' && dec !== 'REJECTED' && dec !== 'REJECT') return false;
     }
 
-    // Document Type Filter
-    if (docTypeFilter && log.document_type !== docTypeFilter) {
-      return false;
-    }
+    if (docTypeFilter && log.document_type !== docTypeFilter) return false;
 
-    // Checkpoint Filter
     if (checkpointFilter && !log.checkpoint_location?.toLowerCase().includes(checkpointFilter.toLowerCase())) {
       return false;
     }
 
-    // Search Query
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
       const docNum = (log.document_number || '').toLowerCase();
@@ -127,152 +112,191 @@ export default function ReviewsQueuePage() {
     (l) => l.officer_decision === 'ESCALATE' || l.officer_decision === 'ESCALATED'
   ).length;
 
-  const selectStyle = {
-    padding: '4px 8px',
-    fontSize: '11.5px',
-    border: '1px solid var(--border-hairline)',
-    borderRadius: '4px',
-    backgroundColor: '#ffffff',
-    color: 'var(--text-body)',
-    outline: 'none',
-    cursor: 'pointer',
-    fontFamily: 'var(--font-sans)',
-  };
+  // Table column definition per §11
+  const columns = [
+    {
+      key: 'id',
+      label: 'CASE ID',
+      render: (log) => (
+        <span className="font-mono-code font-semibold text-accent">
+          {log.id.slice(0, 10)}…
+        </span>
+      ),
+    },
+    {
+      key: 'timestamp',
+      label: 'TIME',
+      render: (log) => (
+        <span className="font-mono-code text-ink-secondary text-[11px]">
+          {log.timestamp ? new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}
+        </span>
+      ),
+    },
+    {
+      key: 'document',
+      label: 'DOCUMENT',
+      render: (log) => (
+        <div className="flex items-center gap-1.5">
+          <span className="text-[10px] font-semibold tracking-wider uppercase px-1.5 py-0.2 bg-surface-alt border border-border text-ink rounded-sm">
+            {log.document_type || 'DOC'}
+          </span>
+          <span className="font-mono-code text-[11px] text-ink-secondary">
+            {maskDocNumber(log.document_number, log.document_type)}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: 'traveler',
+      label: 'TRAVELER',
+      render: (log) => (
+        <span className="font-medium text-ink">
+          {log.holder_name || log.extracted_data_json?.name?.value || 'TRAVELER'}
+        </span>
+      ),
+    },
+    {
+      key: 'risk',
+      label: 'RISK',
+      render: (log) => (
+        <StatusBadge
+          status={log.risk_level || 'LOW'}
+          score={log.overall_risk_score}
+          size="compact"
+        />
+      ),
+    },
+    {
+      key: 'reason',
+      label: 'PRIMARY FLAG',
+      render: (log) => {
+        const r = getPrimaryReason(log);
+        const isHigh = log.risk_level === 'HIGH';
+        return (
+          <span className={`truncate max-w-[220px] block ${isHigh ? 'text-danger font-medium' : 'text-ink-secondary'}`} title={r}>
+            {r}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'status',
+      label: 'STATUS',
+      render: (log) => {
+        const dec = log.officer_decision || 'PENDING';
+        return <StatusBadge status={dec} size="compact" />;
+      },
+    },
+    {
+      key: 'officer_id',
+      label: 'OFFICER',
+      render: (log) => (
+        <span className="font-mono-code text-ink-secondary text-[11px]">
+          {log.officer_id || 'SSB-7741'}
+        </span>
+      ),
+    },
+    {
+      key: 'action',
+      label: 'ACTION',
+      align: 'right',
+      render: (log) => (
+        <Link
+          to={`/review/${log.id}`}
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex items-center gap-1 px-2 py-1 bg-surface-alt hover:bg-accent-subtle text-ink hover:text-accent border border-border rounded-sm text-[11px] font-semibold transition-colors"
+        >
+          <span>Examine</span>
+          <ArrowRight className="w-3 h-3" />
+        </Link>
+      ),
+    },
+  ];
 
   return (
-    <div
-      style={{
-        padding: '18px 24px 48px',
-        fontFamily: 'var(--font-sans)',
-        maxWidth: '1600px',
-        margin: '0 auto',
-      }}
-    >
+    <div className="max-w-[1600px] mx-auto p-4 sm:p-6 pb-16 flex flex-col gap-5">
       <PageHeader
-        title="Secondary Review & Escalation Queue"
-        subtitle="Operational adjudication station for flagged identity credentials and anomaly investigations"
+        title="Review Queue"
+        subtitle="Secondary adjudication queue for flagged identity credentials and anomaly investigations"
         actions={
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <Link
-              to="/screening"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '5px 12px',
-                backgroundColor: '#0f172a',
-                color: '#ffffff',
-                borderRadius: '4px',
-                fontSize: '12px',
-                fontWeight: 600,
-                textDecoration: 'none',
-              }}
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="compact"
+              icon={RefreshCw}
+              onClick={loadData}
             >
-              <ScanLine style={{ width: '13px', height: '13px' }} />
-              <span>+ New Screening</span>
+              Refresh
+            </Button>
+            <Link to="/screening">
+              <Button variant="primary" size="compact" icon={ScanLine}>
+                + New Screening
+              </Button>
             </Link>
           </div>
         }
       />
 
-      {/* Operational Queue KPIs Strip */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-white)',
-          border: '1px solid var(--border-hairline)',
-          borderRadius: '6px',
-          padding: '14px 20px',
-          marginBottom: '16px',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
-          gap: '20px',
-        }}
-      >
+      {/* KPI Tiles Row (§11 & §13) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-surface border border-border rounded p-4">
         <div>
-          <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '2px' }}>
+          <span className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
             Flagged Cases In Queue
-          </div>
-          <div className="tabular-nums" style={{ fontSize: '24px', fontWeight: 800, color: '#0f172a', lineHeight: 1.1 }}>
+          </span>
+          <div className="font-mono-code text-2xl font-bold text-ink mt-0.5 tabular-nums">
             {flaggedCount}
           </div>
-          <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
-            Require officer verification or secondary inspection
-          </div>
+          <span className="text-[11px] text-ink-secondary block mt-0.5">
+            Require secondary examination
+          </span>
         </div>
 
         <div>
-          <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '2px' }}>
+          <span className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
             High-Risk Violations
-          </div>
-          <div className="tabular-nums" style={{ fontSize: '24px', fontWeight: 800, color: '#b91c1c', lineHeight: 1.1 }}>
+          </span>
+          <div className="font-mono-code text-2xl font-bold text-danger mt-0.5 tabular-nums">
             {highRiskCount}
           </div>
-          <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
-            Tampering, face mismatch, or blacklist hits
-          </div>
+          <span className="text-[11px] text-ink-secondary block mt-0.5">
+            Tampering, face delta, or blacklist hits
+          </span>
         </div>
 
         <div>
-          <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '2px' }}>
+          <span className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
             Supervisor Escalations
-          </div>
-          <div className="tabular-nums" style={{ fontSize: '24px', fontWeight: 800, color: '#b45309', lineHeight: 1.1 }}>
+          </span>
+          <div className="font-mono-code text-2xl font-bold text-warning mt-0.5 tabular-nums">
             {escalatedCount}
           </div>
-          <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
-            Pending command center authorization
-          </div>
+          <span className="text-[11px] text-ink-secondary block mt-0.5">
+            Pending supervisor determination
+          </span>
         </div>
       </div>
 
-      {/* Filter & Search Toolbar */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-white)',
-          border: '1px solid var(--border-hairline)',
-          borderRadius: '6px',
-          padding: '10px 14px',
-          marginBottom: '14px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '10px',
-        }}
-      >
-        {/* Left: Search input */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            backgroundColor: 'var(--surface-neutral)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: '4px',
-            padding: '4px 10px',
-            width: '320px',
-          }}
-        >
-          <Search style={{ width: '13px', height: '13px', color: 'var(--text-muted)', flexShrink: 0 }} />
+      {/* Search & Filter Toolbar */}
+      <div className="bg-surface border border-border rounded p-3 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        {/* Search */}
+        <div className="relative w-full md:w-80">
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-ink-secondary pointer-events-none" />
           <input
             type="text"
-            placeholder="Search traveler, document number, ID, or officer…"
+            placeholder="Search traveler, document, ID, or officer…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            style={{
-              background: 'none',
-              border: 'none',
-              outline: 'none',
-              fontSize: '11.5px',
-              width: '100%',
-              color: 'var(--text-main)',
-            }}
+            className="w-full h-8 pl-8 pr-3 text-xs bg-surface-alt border border-border rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-accent text-ink"
           />
         </div>
 
-        {/* Right: Operational Filter Selectors */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <select value={riskFilter} onChange={(e) => setRiskFilter(e.target.value)} style={selectStyle}>
+        {/* Filter Chips / Selects */}
+        <div className="flex items-center gap-2 flex-wrap text-xs">
+          <select
+            value={riskFilter}
+            onChange={(e) => setRiskFilter(e.target.value)}
+            className="h-8 px-2 bg-surface border border-border rounded-sm text-xs text-ink cursor-pointer focus-visible:ring-1 focus-visible:ring-accent"
+          >
             <option value="flagged">Risk: Flagged (Med/High)</option>
             <option value="high">Risk: High Risk Only</option>
             <option value="medium">Risk: Medium Risk</option>
@@ -280,7 +304,11 @@ export default function ReviewsQueuePage() {
             <option value="all">Risk: All Records</option>
           </select>
 
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={selectStyle}>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="h-8 px-2 bg-surface border border-border rounded-sm text-xs text-ink cursor-pointer focus-visible:ring-1 focus-visible:ring-accent"
+          >
             <option value="">Status: All Determinations</option>
             <option value="PENDING">Status: Pending Review</option>
             <option value="APPROVED">Status: Cleared / Approved</option>
@@ -288,7 +316,11 @@ export default function ReviewsQueuePage() {
             <option value="REJECTED">Status: Held / Rejected</option>
           </select>
 
-          <select value={docTypeFilter} onChange={(e) => setDocTypeFilter(e.target.value)} style={selectStyle}>
+          <select
+            value={docTypeFilter}
+            onChange={(e) => setDocTypeFilter(e.target.value)}
+            className="h-8 px-2 bg-surface border border-border rounded-sm text-xs text-ink cursor-pointer focus-visible:ring-1 focus-visible:ring-accent"
+          >
             <option value="">Document: All Types</option>
             <option value="PASSPORT">Passport</option>
             <option value="AADHAAR">Aadhaar Card</option>
@@ -296,7 +328,11 @@ export default function ReviewsQueuePage() {
           </select>
 
           {checkpoints.length > 0 && (
-            <select value={checkpointFilter} onChange={(e) => setCheckpointFilter(e.target.value)} style={selectStyle}>
+            <select
+              value={checkpointFilter}
+              onChange={(e) => setCheckpointFilter(e.target.value)}
+              className="h-8 px-2 bg-surface border border-border rounded-sm text-xs text-ink cursor-pointer focus-visible:ring-1 focus-visible:ring-accent"
+            >
               <option value="">Checkpoint: All Units</option>
               {checkpoints.map((cp) => (
                 <option key={cp.id} value={cp.name}>
@@ -305,330 +341,113 @@ export default function ReviewsQueuePage() {
               ))}
             </select>
           )}
+
+          <span className="text-[11px] font-mono-code text-ink-secondary ml-auto md:ml-2">
+            Showing <strong>{filteredLogs.length}</strong> of {logs.length}
+          </span>
         </div>
       </div>
 
-      {/* Dense Operational Queue Table */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-white)',
-          border: '1px solid var(--border-hairline)',
-          borderRadius: '6px',
-          overflow: 'hidden',
-        }}
+      {/* Dense Enterprise Table */}
+      <WorkstationTable
+        columns={columns}
+        data={filteredLogs}
+        loading={loading}
+        onRowClick={(row) => setSelectedLog(row)}
+        selectedRowId={selectedLog?.id}
+        emptyMessage="No screening records match the active queue filter criteria."
+      />
+
+      {/* Quick Inspection Drawer on Row Click */}
+      <Drawer
+        isOpen={Boolean(selectedLog)}
+        onClose={() => setSelectedLog(null)}
+        title={`Case Quick-View: ${selectedLog?.id?.slice(0, 14)}…`}
+        subtitle={`${selectedLog?.document_type || 'DOCUMENT'} · ${selectedLog?.checkpoint_location || 'Raxaul'}`}
       >
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', textAlign: 'left' }}>
-            <thead>
-              <tr
-                style={{
-                  backgroundColor: 'var(--surface-neutral)',
-                  borderBottom: '1px solid var(--border-hairline)',
-                  color: 'var(--text-muted)',
-                  fontSize: '10.5px',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.4px',
-                }}
+        {selectedLog && (
+          <div className="flex flex-col gap-4 text-xs">
+            {/* Header summary */}
+            <div className="flex items-baseline justify-between p-3 bg-surface-alt border border-border rounded-sm">
+              <div>
+                <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
+                  Traveler Identity
+                </span>
+                <strong className="text-sm font-semibold text-ink block mt-0.5">
+                  {selectedLog.holder_name || selectedLog.extracted_data_json?.name?.value || 'TRAVELER'}
+                </strong>
+                <span className="font-mono-code text-[11px] text-ink-secondary">
+                  {maskDocNumber(selectedLog.document_number, selectedLog.document_type)}
+                </span>
+              </div>
+
+              <StatusBadge
+                status={selectedLog.risk_level || 'LOW'}
+                score={selectedLog.overall_risk_score}
+              />
+            </div>
+
+            {/* Findings breakdown */}
+            <div className="flex flex-col gap-2">
+              <span className="text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.04em]">
+                Diagnostic Findings
+              </span>
+              <div className="divide-y divide-border border border-border rounded-sm bg-surface">
+                <div className="p-2.5 flex justify-between">
+                  <span className="text-ink-secondary">Forensic Score:</span>
+                  <span className="font-mono-code tabular-nums font-semibold text-ink">
+                    {Math.round(selectedLog.tampering_score || 0)} / 100
+                  </span>
+                </div>
+                <div className="p-2.5 flex justify-between">
+                  <span className="text-ink-secondary">Biometric Similarity:</span>
+                  <span className="font-mono-code tabular-nums font-semibold text-ink">
+                    {Math.round(selectedLog.face_match_score || 0)}%
+                  </span>
+                </div>
+                <div className="p-2.5 flex justify-between">
+                  <span className="text-ink-secondary">Primary Finding:</span>
+                  <span className="text-ink font-medium text-right max-w-[65%]">
+                    {getPrimaryReason(selectedLog)}
+                  </span>
+                </div>
+                <div className="p-2.5 flex justify-between">
+                  <span className="text-ink-secondary">Decision:</span>
+                  <span className="font-semibold text-accent">
+                    {selectedLog.officer_decision || 'PENDING'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* SHA-256 Record Hash */}
+            <div className="flex flex-col gap-1">
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.03em] text-ink-secondary">
+                Immutable Record Hash
+              </span>
+              <div className="font-mono-code text-[10px] text-ink bg-surface-alt border border-border p-2 rounded-sm break-all">
+                {selectedLog.record_hash || 'PENDING COMMIT'}
+              </div>
+            </div>
+
+            {/* Action Buttons */}
+            <div className="pt-2 border-t border-border flex justify-end gap-2">
+              <Button
+                variant="secondary"
+                size="default"
+                onClick={() => setSelectedLog(null)}
               >
-                <th style={{ padding: '8px 12px', width: '36px' }}>Pri</th>
-                <th style={{ padding: '8px 12px' }}>Screening ID</th>
-                <th style={{ padding: '8px 12px' }}>Traveler Bearer</th>
-                <th style={{ padding: '8px 12px' }}>Document</th>
-                <th style={{ padding: '8px 12px' }}>Risk</th>
-                <th style={{ padding: '8px 12px' }}>Primary Flag / Reason</th>
-                <th style={{ padding: '8px 12px' }}>Checkpoint</th>
-                <th style={{ padding: '8px 12px' }}>Officer</th>
-                <th style={{ padding: '8px 12px' }}>Timestamp</th>
-                <th style={{ padding: '8px 12px' }}>Status</th>
-                <th style={{ padding: '8px 12px', textAlign: 'right' }}>Action</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={11} style={{ padding: '36px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    Loading screening review queue records…
-                  </td>
-                </tr>
-              ) : filteredLogs.length === 0 ? (
-                <tr>
-                  <td colSpan={11} style={{ padding: '36px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    No screening records match the active queue filter criteria.
-                  </td>
-                </tr>
-              ) : (
-                filteredLogs.map((log, idx) => {
-                  const isHigh = log.risk_level === 'HIGH';
-                  const isMed = log.risk_level === 'MEDIUM';
-                  const isEsc = log.officer_decision === 'ESCALATE' || log.officer_decision === 'ESCALATED';
-                  const isApp = log.officer_decision === 'APPROVE' || log.officer_decision === 'APPROVED';
-
-                  const holder = log.holder_name || log.extracted_data_json?.name?.value || 'TRAVELER';
-                  const docNum = maskDocNumber(log.document_number, log.document_type);
-                  const reason = getPrimaryReason(log);
-                  const isSelected = selectedLog?.id === log.id;
-
-                  return (
-                    <tr
-                      key={log.id}
-                      onClick={() => setSelectedLog(log)}
-                      style={{
-                        borderBottom: '1px solid var(--border-hairline)',
-                        backgroundColor: isSelected
-                          ? 'var(--navy-accent-light)'
-                          : idx % 2 === 0
-                          ? '#ffffff'
-                          : '#fcfdfe',
-                        cursor: 'pointer',
-                        transition: 'background-color 100ms ease',
-                      }}
-                      onMouseEnter={(e) => {
-                        if (!isSelected) e.currentTarget.style.backgroundColor = 'var(--surface-neutral)';
-                      }}
-                      onMouseLeave={(e) => {
-                        if (!isSelected) {
-                          e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#fcfdfe';
-                        }
-                      }}
-                    >
-                      {/* Priority indicator */}
-                      <td style={{ padding: '9px 12px' }}>
-                        <span
-                          style={{
-                            width: '7px',
-                            height: '7px',
-                            borderRadius: '50%',
-                            backgroundColor: isHigh ? '#b91c1c' : isMed ? '#b45309' : '#15803d',
-                            display: 'inline-block',
-                          }}
-                        />
-                      </td>
-
-                      {/* Screening ID */}
-                      <td style={{ padding: '9px 12px' }}>
-                        <span className="font-mono-code" style={{ fontWeight: 600, color: '#0f172a' }}>
-                          {log.id.slice(0, 8)}…
-                        </span>
-                      </td>
-
-                      {/* Traveler Bearer */}
-                      <td style={{ padding: '9px 12px', fontWeight: 600, color: '#0f172a' }}>
-                        {holder}
-                      </td>
-
-                      {/* Document */}
-                      <td style={{ padding: '9px 12px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span
-                            style={{
-                              fontSize: '9.5px',
-                              fontWeight: 700,
-                              padding: '1px 5px',
-                              borderRadius: '3px',
-                              backgroundColor: 'var(--surface-neutral)',
-                              border: '1px solid var(--border-hairline)',
-                              color: 'var(--text-body)',
-                            }}
-                          >
-                            {log.document_type || 'DOC'}
-                          </span>
-                          <span className="font-mono-code">{docNum}</span>
-                        </div>
-                      </td>
-
-                      {/* Risk */}
-                      <td style={{ padding: '9px 12px' }}>
-                        <RiskBadge level={log.risk_level} score={log.overall_risk_score} size="small" />
-                      </td>
-
-                      {/* Primary Flag */}
-                      <td style={{ padding: '9px 12px', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        <span title={reason} style={{ color: isHigh ? '#b91c1c' : 'var(--text-body)' }}>
-                          {reason}
-                        </span>
-                      </td>
-
-                      {/* Checkpoint */}
-                      <td style={{ padding: '9px 12px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                        {log.checkpoint_location || 'Raxaul'}
-                      </td>
-
-                      {/* Officer */}
-                      <td style={{ padding: '9px 12px' }}>
-                        <span className="font-mono-code" style={{ color: 'var(--text-muted)' }}>
-                          {log.officer_id || 'SSB-7741'}
-                        </span>
-                      </td>
-
-                      {/* Timestamp */}
-                      <td style={{ padding: '9px 12px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                        {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </td>
-
-                      {/* Status */}
-                      <td style={{ padding: '9px 12px' }}>
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontWeight: 700,
-                            padding: '1px 6px',
-                            borderRadius: '3px',
-                            backgroundColor: isEsc ? '#fef2f2' : isApp ? '#f0fdf4' : '#fffbeb',
-                            color: isEsc ? '#b91c1c' : isApp ? '#15803d' : '#b45309',
-                            border: `1px solid ${isEsc ? '#fecaca' : isApp ? '#bbf7d0' : '#fde68a'}`,
-                          }}
-                        >
-                          {log.officer_decision || 'PENDING'}
-                        </span>
-                      </td>
-
-                      {/* Action */}
-                      <td style={{ padding: '9px 12px', textAlign: 'right' }}>
-                        <Link
-                          to={`/review/${log.id}`}
-                          onClick={(e) => e.stopPropagation()}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            padding: '3px 8px',
-                            backgroundColor: '#0f172a',
-                            color: '#ffffff',
-                            borderRadius: '3px',
-                            fontSize: '11px',
-                            fontWeight: 600,
-                            textDecoration: 'none',
-                          }}
-                        >
-                          <span>Examine</span>
-                          <ArrowRight style={{ width: '10px', height: '10px' }} />
-                        </Link>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Slide-out Rapid Operational Preview Drawer */}
-      {selectedLog && (
-        <div
-          style={{
-            position: 'fixed',
-            top: '48px',
-            right: 0,
-            bottom: 0,
-            width: '380px',
-            backgroundColor: '#ffffff',
-            borderLeft: '1px solid var(--border-hairline)',
-            boxShadow: '-4px 0 20px rgba(0,0,0,0.08)',
-            zIndex: 40,
-            display: 'flex',
-            flexDirection: 'column',
-            overflowY: 'auto',
-            padding: '18px',
-          }}
-        >
-          {/* Drawer Header */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderBottom: '1px solid var(--border-hairline)', paddingBottom: '10px', marginBottom: '14px' }}>
-            <div>
-              <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                Operational Case Preview
-              </div>
-              <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
-                {selectedLog.holder_name || selectedLog.extracted_data_json?.name?.value || 'TRAVELER'}
-              </div>
-            </div>
-
-            <button
-              onClick={() => setSelectedLog(null)}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px', color: 'var(--text-muted)' }}
-            >
-              <X style={{ width: '16px', height: '16px' }} />
-            </button>
-          </div>
-
-          {/* Document Thumbnail Preview */}
-          <div style={{ height: '180px', backgroundColor: '#0f172a', borderRadius: '4px', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '14px' }}>
-            <img
-              src={resolveAssetUrl(selectedLog.raw_document_image_path || '/static/sample_documents/sample_passport_genuine.jpg')}
-              alt="Document Scan"
-              style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
-            />
-          </div>
-
-          {/* Key Metrics */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '11.5px', marginBottom: '14px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', paddingBottom: '4px' }}>
-              <span style={{ color: 'var(--text-muted)' }}>Document ID:</span>
-              <strong className="font-mono-code">{selectedLog.document_number || '—'}</strong>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', paddingBottom: '4px' }}>
-              <span style={{ color: 'var(--text-muted)' }}>Document Type:</span>
-              <strong>{selectedLog.document_type}</strong>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', paddingBottom: '4px' }}>
-              <span style={{ color: 'var(--text-muted)' }}>Risk Level:</span>
-              <RiskBadge level={selectedLog.risk_level} score={selectedLog.overall_risk_score} size="small" />
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', paddingBottom: '4px' }}>
-              <span style={{ color: 'var(--text-muted)' }}>Tampering Score:</span>
-              <strong style={{ color: selectedLog.tampering_score >= 50 ? '#b91c1c' : '#15803d' }}>
-                {Math.round(selectedLog.tampering_score || 0)} / 100
-              </strong>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', paddingBottom: '4px' }}>
-              <span style={{ color: 'var(--text-muted)' }}>Biometric Match:</span>
-              <strong style={{ color: selectedLog.face_match_score >= 70 ? '#15803d' : '#b91c1c' }}>
-                {Math.round(selectedLog.face_match_score || 0)}%
-              </strong>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', paddingBottom: '4px' }}>
-              <span style={{ color: 'var(--text-muted)' }}>Screening ID:</span>
-              <span className="font-mono-code" style={{ fontSize: '10.5px' }}>{selectedLog.id}</span>
+                Close
+              </Button>
+              <Link to={`/review/${selectedLog.id}`}>
+                <Button variant="primary" size="default" icon={ArrowRight}>
+                  Open Full Case
+                </Button>
+              </Link>
             </div>
           </div>
-
-          {/* Trigger Explanation */}
-          <div style={{ padding: '8px 10px', backgroundColor: 'var(--surface-neutral)', border: '1px solid var(--border-hairline)', borderRadius: '4px', fontSize: '11px', marginBottom: '16px' }}>
-            <div style={{ fontWeight: 700, color: '#0f172a', marginBottom: '2px' }}>Flagged Reason:</div>
-            <div style={{ color: 'var(--text-body)' }}>{getPrimaryReason(selectedLog)}</div>
-          </div>
-
-          {/* Direct Adjudication CTA */}
-          <Link
-            to={`/review/${selectedLog.id}`}
-            style={{
-              width: '100%',
-              padding: '9px 12px',
-              backgroundColor: '#0f172a',
-              color: '#ffffff',
-              borderRadius: '4px',
-              textAlign: 'center',
-              fontWeight: 700,
-              fontSize: '12px',
-              textDecoration: 'none',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-            }}
-          >
-            <span>Launch Full Adjudication Workstation</span>
-            <ArrowRight style={{ width: '12px', height: '12px' }} />
-          </Link>
-        </div>
-      )}
+        )}
+      </Drawer>
     </div>
   );
 }

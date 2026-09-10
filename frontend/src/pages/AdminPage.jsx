@@ -6,7 +6,6 @@ import {
   Sliders,
   Plus,
   Search,
-  X,
 } from 'lucide-react';
 import {
   getOfficers,
@@ -15,8 +14,13 @@ import {
   addBlacklistDocument,
 } from '../services/api';
 import PageHeader from '../components/PageHeader';
+import Button from '../components/ui/Button';
+import Modal from '../components/ui/Modal';
+import StatusBadge from '../components/ui/StatusBadge';
+import WorkstationTable from '../components/ui/WorkstationTable';
+import Panel from '../components/ui/Panel';
 
-export default function AdminPage({ user }) {
+export default function AdminPage() {
   const [activeTab, setActiveTab] = useState('officers'); // 'officers' | 'checkpoints' | 'blacklist' | 'rules'
   const [officers, setOfficers] = useState([]);
   const [checkpoints, setCheckpoints] = useState([]);
@@ -33,8 +37,7 @@ export default function AdminPage({ user }) {
   const [modalSubmitting, setModalSubmitting] = useState(false);
   const [modalError, setModalError] = useState('');
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = React.useCallback(async () => {
     try {
       const [offData, cpData, blData] = await Promise.all([
         getOfficers().catch(() => []),
@@ -49,11 +52,11 @@ export default function AdminPage({ user }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
 
   const handleAddBlacklistSubmit = async (e) => {
     e.preventDefault();
@@ -120,52 +123,120 @@ export default function AdminPage({ user }) {
     );
   });
 
+  // Table column definitions
+  const officerColumns = [
+    {
+      key: 'badge_id',
+      header: 'Badge ID',
+      render: (o) => <span className="font-mono text-xs font-bold text-ink">{o.badge_id}</span>,
+    },
+    {
+      key: 'full_name',
+      header: 'Full Name',
+      render: (o) => <span className="text-xs font-semibold text-ink">{o.full_name}</span>,
+    },
+    {
+      key: 'role',
+      header: 'Assigned Role',
+      render: (o) => (
+        <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-surface-alt border border-border text-accent">
+          {o.role}
+        </span>
+      ),
+    },
+    {
+      key: 'checkpoint',
+      header: 'Assigned Unit',
+      render: (o) => <span className="text-xs text-ink-secondary">{o.checkpoint_location || 'Raxaul Unit A'}</span>,
+    },
+    {
+      key: 'status',
+      header: 'Active Status',
+      render: () => <StatusBadge status="verified" label="OPERATIONAL" size="sm" />,
+    },
+  ];
+
+  const checkpointColumns = [
+    {
+      key: 'checkpoint_code',
+      header: 'Terminal Code',
+      render: (c) => <span className="font-mono text-xs font-bold text-ink">{c.checkpoint_code}</span>,
+    },
+    {
+      key: 'name',
+      header: 'Checkpoint Facility Name',
+      render: (c) => <span className="text-xs font-semibold text-ink">{c.name}</span>,
+    },
+    {
+      key: 'location',
+      header: 'Sector / Border Area',
+      render: (c) => <span className="text-xs text-ink-secondary">{c.location || 'Indo-Nepal Sector'}</span>,
+    },
+    {
+      key: 'active_terminals',
+      header: 'Active Lanes',
+      render: () => <span className="font-mono text-xs text-ink font-medium">4 Workstations</span>,
+    },
+    {
+      key: 'network_mode',
+      header: 'Network Mode',
+      render: () => (
+        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-green-50 text-success border border-green-200">
+          AIR-GAPPED OFFLINE READY
+        </span>
+      ),
+    },
+  ];
+
+  const blacklistColumns = [
+    {
+      key: 'document_type',
+      header: 'Document Type',
+      render: (b) => <span className="text-xs font-semibold text-ink">{b.document_type}</span>,
+    },
+    {
+      key: 'document_number',
+      header: 'Watchlist Document No.',
+      render: (b) => <span className="font-mono text-xs font-bold text-danger">{b.document_number}</span>,
+    },
+    {
+      key: 'holder_name',
+      header: 'Target Subject',
+      render: (b) => <span className="text-xs text-ink font-medium">{b.holder_name || '—'}</span>,
+    },
+    {
+      key: 'reason',
+      header: 'Enforcement Directive / Rationale',
+      render: (b) => <span className="text-xs text-ink-secondary">{b.reason}</span>,
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: () => <StatusBadge status="critical" label="ACTIVE LOOKOUT" size="sm" />,
+    },
+  ];
+
   return (
-    <div
-      style={{
-        padding: '18px 24px 48px',
-        fontFamily: 'var(--font-sans)',
-        maxWidth: '1600px',
-        margin: '0 auto',
-      }}
-    >
+    <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto min-w-0">
       <PageHeader
         title="Administration & Master Configurations"
         subtitle="Security personnel directory, checkpoint deployment topology, and law enforcement watchlist registries"
         actions={
           activeTab === 'blacklist' ? (
-            <button
+            <Button
+              variant="primary"
+              size="sm"
+              icon={Plus}
               onClick={() => setShowAddBlacklistModal(true)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '5px 12px',
-                backgroundColor: '#0f172a',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '4px',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
             >
-              <Plus style={{ width: '13px', height: '13px' }} />
-              <span>Add Watchlist Record</span>
-            </button>
+              Add Watchlist Record
+            </Button>
           ) : null
         }
       />
 
       {/* Segmented Institutional Workspace Tabs */}
-      <div
-        style={{
-          display: 'flex',
-          borderBottom: '1px solid var(--border-hairline)',
-          marginBottom: '16px',
-          gap: '2px',
-        }}
-      >
+      <div className="flex border-b border-border mb-4 gap-1 overflow-x-auto">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -176,35 +247,19 @@ export default function AdminPage({ user }) {
                 setActiveTab(tab.id);
                 setSearchQuery('');
               }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '8px 14px',
-                fontSize: '12px',
-                fontWeight: isActive ? 700 : 500,
-                color: isActive ? '#0f172a' : 'var(--text-muted)',
-                backgroundColor: isActive ? 'var(--surface-white)' : 'transparent',
-                border: '1px solid',
-                borderColor: isActive ? 'var(--border-hairline) var(--border-hairline) var(--surface-white) var(--border-hairline)' : 'transparent',
-                borderRadius: '4px 4px 0 0',
-                cursor: 'pointer',
-                marginBottom: '-1px',
-                transition: 'all 100ms ease',
-              }}
+              className={`flex items-center gap-2 px-3.5 py-2 text-xs font-medium border-b-2 whitespace-nowrap transition-colors ${
+                isActive
+                  ? 'border-accent text-ink font-bold bg-surface'
+                  : 'border-transparent text-ink-tertiary hover:text-ink-secondary hover:bg-surface-alt'
+              }`}
             >
-              <Icon style={{ width: '13px', height: '13px' }} />
+              <Icon className="w-3.5 h-3.5" />
               <span>{tab.label}</span>
               {tab.count != null && (
                 <span
-                  className="tabular-nums font-mono-code"
-                  style={{
-                    fontSize: '10px',
-                    padding: '1px 5px',
-                    borderRadius: '10px',
-                    backgroundColor: isActive ? 'var(--navy-accent-light)' : 'var(--surface-neutral)',
-                    color: isActive ? '#0f172a' : 'var(--text-muted)',
-                  }}
+                  className={`font-mono text-[10px] px-1.5 py-0.2 rounded-full ${
+                    isActive ? 'bg-accent-subtle text-accent font-bold' : 'bg-surface-alt text-ink-tertiary'
+                  }`}
                 >
                   {tab.count}
                 </span>
@@ -216,39 +271,21 @@ export default function AdminPage({ user }) {
 
       {/* Search Input for Tables */}
       {activeTab !== 'rules' && (
-        <div style={{ marginBottom: '14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              backgroundColor: '#ffffff',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '4px',
-              padding: '4px 10px',
-              width: '320px',
-            }}
-          >
-            <Search style={{ width: '13px', height: '13px', color: 'var(--text-muted)' }} />
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 bg-surface border border-border rounded px-2.5 py-1.5 w-full sm:w-80">
+            <Search className="w-3.5 h-3.5 text-ink-tertiary shrink-0" />
             <input
               type="text"
               placeholder={`Filter ${activeTab} records…`}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              style={{
-                background: 'none',
-                border: 'none',
-                outline: 'none',
-                fontSize: '11.5px',
-                width: '100%',
-                color: 'var(--text-main)',
-              }}
+              className="bg-transparent border-none outline-none text-xs w-full text-ink placeholder:text-ink-tertiary"
             />
           </div>
 
-          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+          <span className="text-xs text-ink-tertiary">
             Showing{' '}
-            <strong>
+            <strong className="text-ink">
               {activeTab === 'officers'
                 ? filteredOfficers.length
                 : activeTab === 'checkpoints'
@@ -260,484 +297,218 @@ export default function AdminPage({ user }) {
         </div>
       )}
 
-      {/* =========================================================================
-          TAB 1: OFFICERS DIRECTORY
-         ========================================================================= */}
+      {/* Tab 1: Officers */}
       {activeTab === 'officers' && (
-        <div
-          style={{
-            backgroundColor: 'var(--surface-white)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: '6px',
-            overflow: 'hidden',
-          }}
-        >
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', textAlign: 'left' }}>
-            <thead>
-              <tr
-                style={{
-                  backgroundColor: 'var(--surface-neutral)',
-                  borderBottom: '1px solid var(--border-hairline)',
-                  color: 'var(--text-muted)',
-                  fontSize: '10px',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.4px',
-                }}
-              >
-                <th style={{ padding: '8px 12px' }}>Badge ID</th>
-                <th style={{ padding: '8px 12px' }}>Officer Full Name</th>
-                <th style={{ padding: '8px 12px' }}>Role / Rank</th>
-                <th style={{ padding: '8px 12px' }}>Assigned Station</th>
-                <th style={{ padding: '8px 12px' }}>Clearance Tier</th>
-                <th style={{ padding: '8px 12px' }}>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredOfficers.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    No officers match the search query.
-                  </td>
-                </tr>
-              ) : (
-                filteredOfficers.map((off, idx) => (
-                  <tr
-                    key={off.id || off.badge_id || idx}
-                    style={{
-                      borderBottom: '1px solid var(--border-hairline)',
-                      backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fcfdfe',
-                    }}
-                  >
-                    <td style={{ padding: '8px 12px' }}>
-                      <span className="font-mono-code" style={{ fontWeight: 600, color: '#0f172a' }}>
-                        {off.badge_id}
-                      </span>
-                    </td>
-                    <td style={{ padding: '8px 12px', fontWeight: 600, color: '#0f172a' }}>
-                      {off.full_name}
-                    </td>
-                    <td style={{ padding: '8px 12px' }}>
-                      <span
-                        style={{
-                          fontSize: '10px',
-                          fontWeight: 700,
-                          padding: '1px 6px',
-                          borderRadius: '3px',
-                          backgroundColor: off.role === 'SUPERVISOR' || off.role === 'ADMIN' ? 'var(--navy-accent-light)' : 'var(--surface-neutral)',
-                          color: '#0f172a',
-                          border: '1px solid var(--border-hairline)',
-                        }}
-                      >
-                        {off.role || 'OFFICER'}
-                      </span>
-                    </td>
-                    <td style={{ padding: '8px 12px', color: 'var(--text-body)' }}>
-                      {off.checkpoint_location || 'Raxaul Checkpoint Unit A'}
-                    </td>
-                    <td style={{ padding: '8px 12px' }}>
-                      <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                        Tier-1 Border Screening
-                      </span>
-                    </td>
-                    <td style={{ padding: '8px 12px' }}>
-                      <span
-                        style={{
-                          fontSize: '10px',
-                          fontWeight: 700,
-                          padding: '1px 6px',
-                          borderRadius: '3px',
-                          backgroundColor: '#f0fdf4',
-                          color: '#15803d',
-                          border: '1px solid #bbf7d0',
-                        }}
-                      >
-                        ACTIVE
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <WorkstationTable
+          columns={officerColumns}
+          data={filteredOfficers}
+          keyExtractor={(item) => item.badge_id || item.id}
+          loading={loading}
+          emptyMessage="No security personnel found matching criteria."
+          density="compact"
+          className="border border-border rounded-md overflow-hidden"
+        />
       )}
 
-      {/* =========================================================================
-          TAB 2: BORDER CHECKPOINTS
-         ========================================================================= */}
+      {/* Tab 2: Checkpoints */}
       {activeTab === 'checkpoints' && (
-        <div
-          style={{
-            backgroundColor: 'var(--surface-white)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: '6px',
-            overflow: 'hidden',
-          }}
-        >
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', textAlign: 'left' }}>
-            <thead>
-              <tr
-                style={{
-                  backgroundColor: 'var(--surface-neutral)',
-                  borderBottom: '1px solid var(--border-hairline)',
-                  color: 'var(--text-muted)',
-                  fontSize: '10px',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.4px',
-                }}
-              >
-                <th style={{ padding: '8px 12px' }}>Station Code</th>
-                <th style={{ padding: '8px 12px' }}>Checkpoint Name</th>
-                <th style={{ padding: '8px 12px' }}>Sector / Border Region</th>
-                <th style={{ padding: '8px 12px' }}>Hardware State</th>
-                <th style={{ padding: '8px 12px' }}>Node Integrity</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredCheckpoints.length === 0 ? (
-                <tr>
-                  <td colSpan={5} style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    No checkpoints match search query.
-                  </td>
-                </tr>
-              ) : (
-                filteredCheckpoints.map((cp, idx) => (
-                  <tr
-                    key={cp.id || idx}
-                    style={{
-                      borderBottom: '1px solid var(--border-hairline)',
-                      backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fcfdfe',
-                    }}
-                  >
-                    <td style={{ padding: '8px 12px' }}>
-                      <span className="font-mono-code" style={{ fontWeight: 600, color: '#0f172a' }}>
-                        {cp.checkpoint_code || 'CP-NODE'}
-                      </span>
-                    </td>
-                    <td style={{ padding: '8px 12px', fontWeight: 600, color: '#0f172a' }}>
-                      {cp.name}
-                    </td>
-                    <td style={{ padding: '8px 12px', color: 'var(--text-body)' }}>
-                      {cp.location || 'Indo-Nepal Border Corridor'}
-                    </td>
-                    <td style={{ padding: '8px 12px' }}>
-                      <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                        Flatbed Scanner + Biometric Camera
-                      </span>
-                    </td>
-                    <td style={{ padding: '8px 12px' }}>
-                      <span
-                        style={{
-                          fontSize: '10px',
-                          fontWeight: 700,
-                          padding: '1px 6px',
-                          borderRadius: '3px',
-                          backgroundColor: '#f0fdf4',
-                          color: '#15803d',
-                          border: '1px solid #bbf7d0',
-                        }}
-                      >
-                        ONLINE · VERIFIED
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <WorkstationTable
+          columns={checkpointColumns}
+          data={filteredCheckpoints}
+          keyExtractor={(item) => item.checkpoint_code || item.id}
+          loading={loading}
+          emptyMessage="No checkpoint deployment facilities found."
+          density="compact"
+          className="border border-border rounded-md overflow-hidden"
+        />
       )}
 
-      {/* =========================================================================
-          TAB 3: WATCHLIST / BLACKLIST REGISTRY
-         ========================================================================= */}
+      {/* Tab 3: Watchlist / Blacklist */}
       {activeTab === 'blacklist' && (
-        <div
-          style={{
-            backgroundColor: 'var(--surface-white)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: '6px',
-            overflow: 'hidden',
-          }}
-        >
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', textAlign: 'left' }}>
-            <thead>
-              <tr
-                style={{
-                  backgroundColor: 'var(--surface-neutral)',
-                  borderBottom: '1px solid var(--border-hairline)',
-                  color: 'var(--text-muted)',
-                  fontSize: '10px',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.4px',
-                }}
-              >
-                <th style={{ padding: '8px 12px' }}>Document Type</th>
-                <th style={{ padding: '8px 12px' }}>Document Number</th>
-                <th style={{ padding: '8px 12px' }}>Flagged Bearer</th>
-                <th style={{ padding: '8px 12px' }}>Enforcement Reason / Notice</th>
-                <th style={{ padding: '8px 12px' }}>Date Registered</th>
-                <th style={{ padding: '8px 12px' }}>Alert Level</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredBlacklist.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    No watchlist records registered.
-                  </td>
-                </tr>
-              ) : (
-                filteredBlacklist.map((bl, idx) => (
-                  <tr
-                    key={bl.id || idx}
-                    style={{
-                      borderBottom: '1px solid var(--border-hairline)',
-                      backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fcfdfe',
-                    }}
-                  >
-                    <td style={{ padding: '8px 12px' }}>
-                      <span
-                        style={{
-                          fontSize: '9.5px',
-                          fontWeight: 700,
-                          padding: '1px 5px',
-                          borderRadius: '3px',
-                          backgroundColor: 'var(--surface-neutral)',
-                          color: '#0f172a',
-                          border: '1px solid var(--border-hairline)',
-                        }}
-                      >
-                        {bl.document_type}
-                      </span>
-                    </td>
-                    <td style={{ padding: '8px 12px' }}>
-                      <span className="font-mono-code" style={{ fontWeight: 600, color: '#b91c1c' }}>
-                        {bl.document_number}
-                      </span>
-                    </td>
-                    <td style={{ padding: '8px 12px', fontWeight: 600, color: '#0f172a' }}>
-                      {bl.holder_name || 'UNSPECIFIED'}
-                    </td>
-                    <td style={{ padding: '8px 12px', color: '#b91c1c' }}>
-                      {bl.reason}
-                    </td>
-                    <td style={{ padding: '8px 12px', color: 'var(--text-muted)' }}>
-                      {bl.created_at ? new Date(bl.created_at).toLocaleDateString() : 'Active Record'}
-                    </td>
-                    <td style={{ padding: '8px 12px' }}>
-                      <span
-                        style={{
-                          fontSize: '10px',
-                          fontWeight: 700,
-                          padding: '1px 6px',
-                          borderRadius: '3px',
-                          backgroundColor: '#fef2f2',
-                          color: '#b91c1c',
-                          border: '1px solid #fecaca',
-                        }}
-                      >
-                        HIGH ALERT
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <WorkstationTable
+          columns={blacklistColumns}
+          data={filteredBlacklist}
+          keyExtractor={(item) => item.document_number || item.id}
+          loading={loading}
+          emptyMessage="No active lookout / watchlist records in registry."
+          density="compact"
+          className="border border-border rounded-md overflow-hidden"
+        />
       )}
 
-      {/* =========================================================================
-          TAB 4: SCREENING RULES & THRESHOLDS
-         ========================================================================= */}
+      {/* Tab 4: Screening Rules & Thresholds */}
       {activeTab === 'rules' && (
-        <div
-          style={{
-            backgroundColor: 'var(--surface-white)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: '6px',
-            padding: '20px',
-          }}
-        >
-          <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
-            Operational Verification Engine Parameters
-          </div>
-          <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '16px' }}>
-            Multi-signal scoring calibrations and fallback engine configurations
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px' }}>
-            <div style={{ padding: '12px', backgroundColor: 'var(--surface-neutral)', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}>
-              <div style={{ fontSize: '12px', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
-                Forensic Tampering Sensitivity
-              </div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '8px' }}>
-                Threshold for flagging optical re-compression (ELA) and Sobel edge discontinuity.
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Anomaly Cutoff Threshold:</span>
-                <strong className="font-mono-code">50 / 100</strong>
-              </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Panel variant="bordered" density="normal" className="bg-surface">
+            <div className="text-xs font-bold text-ink uppercase tracking-wider mb-1">
+              Error Level Analysis (ELA) Tampering Threshold
             </div>
-
-            <div style={{ padding: '12px', backgroundColor: 'var(--surface-neutral)', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}>
-              <div style={{ fontSize: '12px', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
-                Biometric Similarity Match Boundary
-              </div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '8px' }}>
-                Cosine distance boundary on 512-D spatial facial gradient embeddings.
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Minimum Verified Match:</span>
-                <strong className="font-mono-code">70.0% Similarity</strong>
-              </div>
+            <div className="text-xs text-ink-tertiary mb-3">
+              Trigger value for localized digital alteration and resave compression artifacts.
             </div>
-
-            <div style={{ padding: '12px', backgroundColor: 'var(--surface-neutral)', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}>
-              <div style={{ fontSize: '12px', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
-                High-Risk Escalation Threshold
-              </div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '8px' }}>
-                Score above which automated hold or supervisor notification is mandated.
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Critical Escalation Score:</span>
-                <strong className="font-mono-code">&ge; 65 / 100</strong>
-              </div>
+            <div className="flex justify-between items-center text-xs py-1.5 border-t border-border">
+              <span className="text-ink-tertiary">Nominal Anomaly Threshold:</span>
+              <span className="font-mono font-bold text-ink">&ge; 40 / 100</span>
             </div>
+          </Panel>
 
-            <div style={{ padding: '12px', backgroundColor: 'var(--surface-neutral)', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}>
-              <div style={{ fontSize: '12px', fontWeight: 700, color: '#0f172a', marginBottom: '4px' }}>
-                Air-Gapped Offline Operational Engine
-              </div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '8px' }}>
-                Local spatial gradient pipeline for low-connectivity border outposts.
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Engine Status:</span>
-                <strong style={{ color: '#15803d' }}>Local Fallback Active (Zero Cloud Dependency)</strong>
-              </div>
+          <Panel variant="bordered" density="normal" className="bg-surface">
+            <div className="text-xs font-bold text-ink uppercase tracking-wider mb-1">
+              Facial Biometric Match Threshold
             </div>
-          </div>
+            <div className="text-xs text-ink-tertiary mb-3">
+              Cosine vector similarity cutoff between document reference and live traveler capture.
+            </div>
+            <div className="flex justify-between items-center text-xs py-1.5 border-t border-border">
+              <span className="text-ink-tertiary">Pass Verification Cutoff:</span>
+              <span className="font-mono font-bold text-ink">&ge; 70.0% Similarity</span>
+            </div>
+          </Panel>
+
+          <Panel variant="bordered" density="normal" className="bg-surface">
+            <div className="text-xs font-bold text-ink uppercase tracking-wider mb-1">
+              Aadhaar Verhoeff Checksum Enforcement
+            </div>
+            <div className="text-xs text-ink-tertiary mb-3">
+              Dihedral D5 mathematical check digit algorithm to catch single-digit typos and transpositions.
+            </div>
+            <div className="flex justify-between items-center text-xs py-1.5 border-t border-border">
+              <span className="text-ink-tertiary">Enforcement Mode:</span>
+              <span className="font-bold text-success">STRICT / REJECT ON MISMATCH</span>
+            </div>
+          </Panel>
+
+          <Panel variant="bordered" density="normal" className="bg-surface">
+            <div className="text-xs font-bold text-ink uppercase tracking-wider mb-1">
+              ICAO Doc 9303 MRZ Checksum Validation
+            </div>
+            <div className="text-xs text-ink-tertiary mb-3">
+              Check digits on document number, birth date, expiry, and composite checksum (7-3-1 weight).
+            </div>
+            <div className="flex justify-between items-center text-xs py-1.5 border-t border-border">
+              <span className="text-ink-tertiary">Compliance Standard:</span>
+              <span className="font-mono font-bold text-ink">ICAO TD1, TD2, TD3 Mandated</span>
+            </div>
+          </Panel>
+
+          <Panel variant="bordered" density="normal" className="bg-surface">
+            <div className="text-xs font-bold text-ink uppercase tracking-wider mb-1">
+              High-Risk Escalation Threshold
+            </div>
+            <div className="text-xs text-ink-tertiary mb-3">
+              Score above which automated hold or supervisor notification is mandated.
+            </div>
+            <div className="flex justify-between items-center text-xs py-1.5 border-t border-border">
+              <span className="text-ink-tertiary">Critical Escalation Score:</span>
+              <span className="font-mono font-bold text-danger">&ge; 65 / 100</span>
+            </div>
+          </Panel>
+
+          <Panel variant="bordered" density="normal" className="bg-surface">
+            <div className="text-xs font-bold text-ink uppercase tracking-wider mb-1">
+              Air-Gapped Offline Operational Engine
+            </div>
+            <div className="text-xs text-ink-tertiary mb-3">
+              Local spatial gradient pipeline for low-connectivity border outposts.
+            </div>
+            <div className="flex justify-between items-center text-xs py-1.5 border-t border-border">
+              <span className="text-ink-tertiary">Engine Status:</span>
+              <span className="font-bold text-success">Local Fallback Active (Zero Cloud Dependency)</span>
+            </div>
+          </Panel>
         </div>
       )}
 
       {/* Add Blacklist Modal */}
-      {showAddBlacklistModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 60,
-            backgroundColor: 'rgba(15,23,42,0.5)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px',
-          }}
-        >
-          <div
-            style={{
-              backgroundColor: '#ffffff',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '6px',
-              maxWidth: '440px',
-              width: '100%',
-              padding: '20px',
-              boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a' }}>
-                Add Law Enforcement Watchlist Record
-              </div>
-              <button
-                onClick={() => setShowAddBlacklistModal(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
-              >
-                <X style={{ width: '16px', height: '16px' }} />
-              </button>
-            </div>
-
-            {modalError && (
-              <div style={{ padding: '8px 10px', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '4px', fontSize: '11px', color: '#b91c1c', marginBottom: '12px' }}>
-                {modalError}
-              </div>
-            )}
-
-            <form onSubmit={handleAddBlacklistSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '12px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '10.5px', color: 'var(--text-muted)', marginBottom: '3px' }}>Document Type:</label>
-                <select
-                  value={blDocType}
-                  onChange={(e) => setBlDocType(e.target.value)}
-                  style={{ width: '100%', padding: '6px 8px', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}
-                >
-                  <option value="PASSPORT">Passport</option>
-                  <option value="AADHAAR">Aadhaar Card</option>
-                  <option value="DRIVING_LICENCE">Driving Licence</option>
-                </select>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '10.5px', color: 'var(--text-muted)', marginBottom: '3px' }}>Document Number:</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Z9982341 or 123456789012"
-                  value={blDocNumber}
-                  onChange={(e) => setBlDocNumber(e.target.value)}
-                  style={{ width: '100%', padding: '6px 8px', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '10.5px', color: 'var(--text-muted)', marginBottom: '3px' }}>Subject Full Name (Optional):</label>
-                <input
-                  type="text"
-                  placeholder="e.g. RAHUL MEHTA"
-                  value={blHolderName}
-                  onChange={(e) => setBlHolderName(e.target.value)}
-                  style={{ width: '100%', padding: '6px 8px', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '10.5px', color: 'var(--text-muted)', marginBottom: '3px' }}>Enforcement Reason / Notice Code:</label>
-                <textarea
-                  rows={2}
-                  required
-                  placeholder="e.g. Interpol Red Notice / SSB Travel Prohibition Order #8841"
-                  value={blReason}
-                  onChange={(e) => setBlReason(e.target.value)}
-                  style={{ width: '100%', padding: '6px 8px', border: '1px solid var(--border-hairline)', borderRadius: '4px' }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '10px' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowAddBlacklistModal(false)}
-                  style={{ padding: '6px 12px', border: '1px solid var(--border-hairline)', borderRadius: '4px', background: 'none', cursor: 'pointer' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={modalSubmitting}
-                  style={{ padding: '6px 14px', backgroundColor: '#0f172a', color: '#ffffff', border: 'none', borderRadius: '4px', fontWeight: 600, cursor: 'pointer' }}
-                >
-                  {modalSubmitting ? 'Registering…' : 'Register Record'}
-                </button>
-              </div>
-            </form>
+      <Modal
+        isOpen={showAddBlacklistModal}
+        onClose={() => setShowAddBlacklistModal(false)}
+        title="Add Law Enforcement Watchlist Record"
+        size="md"
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setShowAddBlacklistModal(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={modalSubmitting}
+              onClick={handleAddBlacklistSubmit}
+            >
+              Register Record
+            </Button>
+          </>
+        }
+      >
+        {modalError && (
+          <div className="p-2.5 bg-red-50 border border-red-200 rounded text-xs text-danger mb-3">
+            {modalError}
           </div>
-        </div>
-      )}
+        )}
+
+        <form onSubmit={handleAddBlacklistSubmit} className="flex flex-col gap-3 text-xs">
+          <div>
+            <label className="block text-[11px] font-medium text-ink-tertiary mb-1">
+              Document Type:
+            </label>
+            <select
+              value={blDocType}
+              onChange={(e) => setBlDocType(e.target.value)}
+              className="w-full p-2 border border-border rounded bg-surface text-ink outline-none focus:border-accent"
+            >
+              <option value="PASSPORT">Passport</option>
+              <option value="AADHAAR">Aadhaar Card</option>
+              <option value="DRIVING_LICENCE">Driving Licence</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-ink-tertiary mb-1">
+              Document Number:
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Z9982341 or 123456789012"
+              value={blDocNumber}
+              onChange={(e) => setBlDocNumber(e.target.value)}
+              className="w-full p-2 border border-border rounded bg-surface text-ink outline-none focus:border-accent font-mono"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-ink-tertiary mb-1">
+              Subject Full Name (Optional):
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. RAHUL MEHTA"
+              value={blHolderName}
+              onChange={(e) => setBlHolderName(e.target.value)}
+              className="w-full p-2 border border-border rounded bg-surface text-ink outline-none focus:border-accent"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-medium text-ink-tertiary mb-1">
+              Enforcement Reason / Notice Code:
+            </label>
+            <textarea
+              rows={2}
+              required
+              placeholder="e.g. Interpol Red Notice / SSB Travel Prohibition Order #8841"
+              value={blReason}
+              onChange={(e) => setBlReason(e.target.value)}
+              className="w-full p-2 border border-border rounded bg-surface text-ink outline-none focus:border-accent"
+            />
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

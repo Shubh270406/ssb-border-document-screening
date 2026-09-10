@@ -8,6 +8,9 @@ import {
   Eye,
   EyeOff,
   ScanLine,
+  ShieldAlert,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { submitDecision, getAuditLogs, getAuditLogById } from '../services/api';
 import PageHeader from '../components/PageHeader';
@@ -15,6 +18,10 @@ import DocumentViewer from '../components/DocumentViewer';
 import BiometricComparison from '../components/BiometricComparison';
 import VerificationPipeline from '../components/VerificationPipeline';
 import RiskGauge from '../components/RiskGauge';
+import Button from '../components/ui/Button';
+import Modal from '../components/ui/Modal';
+import StatusBadge from '../components/ui/StatusBadge';
+import Panel from '../components/ui/Panel';
 
 export default function ReviewPage({ user }) {
   const { logId } = useParams();
@@ -29,6 +36,7 @@ export default function ReviewPage({ user }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [unmaskDocNumber, setUnmaskDocNumber] = useState(false);
+  const [copiedHash, setCopiedHash] = useState(false);
 
   const maskDocNumber = (num, type) => {
     if (!num || num === 'NOT_DETECTED') return '—';
@@ -132,23 +140,20 @@ export default function ReviewPage({ user }) {
     }
   };
 
+  const copyHashToClipboard = (hash) => {
+    if (!hash) return;
+    navigator.clipboard.writeText(hash);
+    setCopiedHash(true);
+    setTimeout(() => setCopiedHash(false), 2000);
+  };
+
   if (!screening) {
     return (
-      <div
-        style={{
-          maxWidth: '800px',
-          margin: '80px auto',
-          textAlign: 'center',
-          padding: '40px',
-          backgroundColor: 'var(--surface-white)',
-          border: '1px solid var(--border-hairline)',
-          borderRadius: '6px',
-        }}
-      >
-        <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
+      <div className="max-w-2xl mx-auto my-20 p-8 bg-surface rounded-md border border-border text-center">
+        <div className="text-sm font-semibold text-ink mb-1">
           Loading Operational Screening Record…
         </div>
-        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+        <div className="text-xs text-ink-tertiary">
           Retrieving audit block and multi-signal forensic payloads for verification
         </div>
       </div>
@@ -162,80 +167,34 @@ export default function ReviewPage({ user }) {
   const risk = screening.risk_assessment || {};
 
   return (
-    <div
-      style={{
-        padding: '18px 22px 40px',
-        fontFamily: 'var(--font-sans)',
-        maxWidth: '1600px',
-        margin: '0 auto',
-      }}
-    >
+    <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto min-w-0">
       {/* 1. Header Toolbar */}
       <PageHeader
         title="Adjudication Workstation"
         subtitle={`Case Record: ${screening.checkpoint_location || user?.checkpoint_location || 'Raxaul Checkpoint Unit A'} · Active Officer: ${user?.badge_id || 'SSB-7741'}`}
         breadcrumbs={[
-          <Link key="queue" to="/reviews" style={{ color: 'var(--text-muted)', textDecoration: 'none' }}>
+          <Link key="queue" to="/reviews" className="hover:text-ink transition-colors">
             Review Queue
           </Link>,
-          <span key="id" className="font-mono-code">{screening.screening_id.slice(0, 8)}</span>,
+          <span key="id" className="font-mono text-ink">{screening.screening_id.slice(0, 8)}</span>,
         ]}
         badge={
-          <span
-            className="font-mono-code"
-            style={{
-              fontSize: '11px',
-              fontWeight: 600,
-              padding: '2px 8px',
-              borderRadius: '3px',
-              backgroundColor: 'var(--navy-accent-light)',
-              color: '#0f172a',
-              border: '1px solid var(--border-hairline)',
-            }}
-          >
+          <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-accent-subtle text-accent border border-border">
             RECORD: {screening.screening_id.slice(0, 13)}…
           </span>
         }
         actions={
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Link
-              to="/reviews"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-                padding: '5px 12px',
-                backgroundColor: 'var(--surface-white)',
-                border: '1px solid var(--border-hairline)',
-                borderRadius: '4px',
-                fontSize: '11.5px',
-                fontWeight: 600,
-                color: 'var(--text-body)',
-                textDecoration: 'none',
-              }}
-            >
-              <ArrowLeft style={{ width: '12px', height: '12px' }} />
-              <span>Back to Queue</span>
+          <div className="flex items-center gap-2">
+            <Link to="/reviews">
+              <Button variant="secondary" size="sm" icon={ArrowLeft}>
+                Back to Queue
+              </Button>
             </Link>
 
-            <Link
-              to="/screening"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '5px 12px',
-                backgroundColor: '#0f172a',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '4px',
-                fontSize: '12px',
-                fontWeight: 600,
-                textDecoration: 'none',
-              }}
-            >
-              <ScanLine style={{ width: '13px', height: '13px' }} />
-              <span>+ New Screening</span>
+            <Link to="/screening">
+              <Button variant="primary" size="sm" icon={ScanLine}>
+                + New Screening
+              </Button>
             </Link>
           </div>
         }
@@ -243,22 +202,9 @@ export default function ReviewPage({ user }) {
 
       {/* Operational Error Banner */}
       {error && (
-        <div
-          style={{
-            padding: '10px 14px',
-            backgroundColor: '#fef2f2',
-            border: '1px solid #fecaca',
-            borderRadius: '5px',
-            marginBottom: '16px',
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: '10px',
-            color: '#b91c1c',
-            fontSize: '12px',
-          }}
-        >
-          <AlertTriangle style={{ width: '16px', height: '16px', flexShrink: 0, marginTop: '1px' }} />
-          <div style={{ flex: 1 }}>
+        <div className="p-3 bg-red-50 border border-red-200 rounded-md mb-4 flex items-start gap-2.5 text-danger text-xs">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="flex-1">
             <strong>OPERATIONAL ALERT: </strong>
             <span>{error}</span>
           </div>
@@ -268,7 +214,7 @@ export default function ReviewPage({ user }) {
       {/* 3-COLUMN WORKSTATION LAYOUT */}
       <div className="workstation-grid">
         {/* COLUMN 1 (LEFT): DOCUMENT EVIDENCE VIEWER */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div className="flex flex-col gap-3 min-w-0">
           <DocumentViewer
             rawDocumentUrl={screening.raw_document_url}
             tampering={screening.tampering}
@@ -278,118 +224,84 @@ export default function ReviewPage({ user }) {
         </div>
 
         {/* COLUMN 2 (CENTER): IDENTITY PROFILE & VERIFICATION PIPELINE */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <div className="flex flex-col gap-4 min-w-0">
           {/* Identity Profile Card */}
-          <div
-            style={{
-              backgroundColor: 'var(--surface-white)',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '6px',
-              padding: '14px 16px',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'baseline',
-                justifyContent: 'space-between',
-                borderBottom: '1px solid var(--border-hairline)',
-                paddingBottom: '8px',
-                marginBottom: '10px',
-              }}
-            >
+          <Panel variant="bordered" density="compact" className="bg-surface">
+            <div className="flex items-baseline justify-between border-b border-border pb-2 mb-3">
               <div>
-                <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider">
                   Declared Identity Profile
                 </div>
-                <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', letterSpacing: '-0.02em', marginTop: '1px' }}>
+                <div className="text-base font-bold text-ink tracking-tight mt-0.5">
                   {extractedName}
                 </div>
               </div>
 
               <button
                 onClick={() => setUnmaskDocNumber(!unmaskDocNumber)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  padding: '3px 7px',
-                  backgroundColor: 'var(--surface-neutral)',
-                  border: '1px solid var(--border-hairline)',
-                  borderRadius: '4px',
-                  fontSize: '10.5px',
-                  color: 'var(--text-body)',
-                  cursor: 'pointer',
-                }}
+                className="flex items-center gap-1.5 px-2 py-1 bg-surface-alt border border-border rounded text-[11px] text-ink-secondary hover:bg-border/20 transition-colors"
               >
-                {unmaskDocNumber ? <EyeOff style={{ width: '11px', height: '11px' }} /> : <Eye style={{ width: '11px', height: '11px' }} />}
+                {unmaskDocNumber ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3 text-ink-tertiary" />}
                 <span>{unmaskDocNumber ? 'Mask ID' : 'Unmask'}</span>
               </button>
             </div>
 
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(2, 1fr)',
-                gap: '8px 12px',
-                fontSize: '11.5px',
-              }}
-            >
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
               <div>
-                <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
                   {docType} Number
                 </span>
-                <strong className="font-mono-code tabular-nums" style={{ color: '#0f172a' }}>
+                <strong className="font-mono text-ink">
                   {maskDocNumber(extractedDocNum, docType)}
                 </strong>
               </div>
 
               <div>
-                <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
                   Date of Birth
                 </span>
-                <strong className="font-mono-code tabular-nums" style={{ color: '#0f172a' }}>
+                <strong className="font-mono text-ink">
                   {ocr.dob?.value || ocr.dob || '—'}
                 </strong>
               </div>
 
               <div>
-                <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
                   Nationality
                 </span>
-                <strong style={{ color: '#0f172a' }}>
+                <strong className="text-ink">
                   {ocr.nationality?.value || ocr.nationality || 'IND'}
                 </strong>
               </div>
 
               <div>
-                <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
                   Gender
                 </span>
-                <strong style={{ color: '#0f172a' }}>
+                <strong className="text-ink">
                   {ocr.gender?.value || ocr.gender || ocr.sex?.value || '—'}
                 </strong>
               </div>
 
               <div>
-                <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
                   Expiry Date
                 </span>
-                <strong className="font-mono-code tabular-nums" style={{ color: '#0f172a' }}>
+                <strong className="font-mono text-ink">
                   {ocr.expiry_date?.value || ocr.expiry_date || '—'}
                 </strong>
               </div>
 
               <div>
-                <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>
+                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
                   Issuing Authority
                 </span>
-                <strong style={{ color: '#0f172a', fontSize: '11px' }}>
+                <strong className="text-ink text-[11px]">
                   {docType === 'AADHAAR' ? 'Govt of India (UIDAI)' : 'Regional Passport Office'}
                 </strong>
               </div>
             </div>
-          </div>
+          </Panel>
 
           {/* Biometric Comparison Workspace */}
           <BiometricComparison
@@ -411,7 +323,7 @@ export default function ReviewPage({ user }) {
         </div>
 
         {/* COLUMN 3 (RIGHT): DECISION PANEL & RISK GAUGES */}
-        <div className="workstation-decision-col" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <div className="workstation-decision-col flex flex-col gap-4 min-w-0">
           {/* Calibrated Risk Gauge */}
           <RiskGauge
             score={risk.overall_risk_score}
@@ -421,55 +333,27 @@ export default function ReviewPage({ user }) {
           />
 
           {/* Officer Action Bar */}
-          <div
-            style={{
-              backgroundColor: 'var(--surface-white)',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '6px',
-              padding: '14px 16px',
-            }}
-          >
-            <div
-              style={{
-                fontSize: '11px',
-                fontWeight: 700,
-                color: '#0f172a',
-                textTransform: 'uppercase',
-                letterSpacing: '0.4px',
-                marginBottom: '10px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
+          <Panel variant="bordered" density="compact" className="bg-surface">
+            <div className="text-xs font-bold text-ink uppercase tracking-wider mb-2.5 flex items-center justify-between">
               <span>Officer Determination</span>
               {decisionSubmitted && (
-                <span
-                  style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    padding: '1px 6px',
-                    borderRadius: '3px',
-                    backgroundColor: decisionSubmitted === 'APPROVE' || decisionSubmitted === 'APPROVED' ? '#f0fdf4' : '#fef2f2',
-                    color: decisionSubmitted === 'APPROVE' || decisionSubmitted === 'APPROVED' ? '#15803d' : '#b91c1c',
-                    border: `1px solid ${decisionSubmitted === 'APPROVE' || decisionSubmitted === 'APPROVED' ? '#bbf7d0' : '#fecaca'}`,
-                  }}
-                >
-                  {decisionSubmitted}
-                </span>
+                <StatusBadge
+                  status={
+                    decisionSubmitted === 'APPROVE' || decisionSubmitted === 'APPROVED'
+                      ? 'verified'
+                      : decisionSubmitted === 'ESCALATE' || decisionSubmitted === 'ESCALATED'
+                      ? 'critical'
+                      : 'warning'
+                  }
+                  label={decisionSubmitted}
+                  size="sm"
+                />
               )}
             </div>
 
             {/* Officer Notes Textarea */}
-            <div style={{ marginBottom: '12px' }}>
-              <label
-                style={{
-                  display: 'block',
-                  fontSize: '10.5px',
-                  color: 'var(--text-muted)',
-                  marginBottom: '4px',
-                }}
-              >
+            <div className="mb-3">
+              <label className="block text-[11px] font-medium text-ink-tertiary mb-1">
                 Inspection Remarks / Rationale:
               </label>
               <textarea
@@ -478,107 +362,49 @@ export default function ReviewPage({ user }) {
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Enter officer notes or justification for hold/escalation…"
                 disabled={!!decisionSubmitted}
-                style={{
-                  width: '100%',
-                  padding: '8px 10px',
-                  fontSize: '11.5px',
-                  border: '1px solid var(--border-hairline)',
-                  borderRadius: '4px',
-                  outline: 'none',
-                  resize: 'vertical',
-                  backgroundColor: decisionSubmitted ? 'var(--surface-neutral)' : '#ffffff',
-                  fontFamily: 'var(--font-sans)',
-                }}
+                className="w-full p-2 text-xs border border-border rounded outline-none resize-y bg-surface text-ink disabled:bg-surface-alt focus:border-accent"
               />
             </div>
 
             {/* Action Buttons */}
             {!decisionSubmitted ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <button
+              <div className="flex flex-col gap-2">
+                <Button
+                  variant="success"
+                  size="md"
+                  fullWidth
+                  icon={CheckCircle2}
                   onClick={() => handleActionClick('APPROVE')}
                   disabled={submitting}
-                  style={{
-                    width: '100%',
-                    padding: '9px 12px',
-                    backgroundColor: '#15803d',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '4px',
-                    fontSize: '12.5px',
-                    fontWeight: 700,
-                    letterSpacing: '0.4px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '8px',
-                  }}
                 >
-                  <CheckCircle2 style={{ width: '15px', height: '15px' }} />
-                  <span>CLEAR DOCUMENT</span>
-                </button>
+                  CLEAR DOCUMENT
+                </Button>
 
-                <button
+                <Button
+                  variant="warning"
+                  size="md"
+                  fullWidth
+                  icon={AlertTriangle}
                   onClick={() => handleActionClick('REJECT')}
                   disabled={submitting}
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    backgroundColor: '#ffffff',
-                    color: '#b45309',
-                    border: '1px solid #fde68a',
-                    borderRadius: '4px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    letterSpacing: '0.3px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                  }}
                 >
-                  <AlertTriangle style={{ width: '14px', height: '14px' }} />
-                  <span>HOLD FOR REVIEW</span>
-                </button>
+                  HOLD FOR REVIEW
+                </Button>
 
-                <button
+                <Button
+                  variant="danger"
+                  size="md"
+                  fullWidth
+                  icon={ShieldAlert}
                   onClick={() => handleActionClick('ESCALATE')}
                   disabled={submitting}
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    backgroundColor: '#b91c1c',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '4px',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    letterSpacing: '0.3px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                  }}
                 >
-                  <ShieldAlert style={{ width: '14px', height: '14px' }} />
-                  <span>ESCALATE TO SUPERVISOR</span>
-                </button>
+                  ESCALATE TO SUPERVISOR
+                </Button>
               </div>
             ) : (
-              <div
-                style={{
-                  padding: '10px',
-                  backgroundColor: '#f0fdf4',
-                  border: '1px solid #bbf7d0',
-                  borderRadius: '4px',
-                  fontSize: '11.5px',
-                  color: '#15803d',
-                }}
-              >
-                <div style={{ fontWeight: 700, marginBottom: '2px' }}>
+              <div className="p-2.5 bg-green-50 border border-green-200 rounded text-xs text-success-dark">
+                <div className="font-bold mb-0.5">
                   Determination Cryptographically Chained
                 </div>
                 <div>Status: {decisionSubmitted}</div>
@@ -586,131 +412,77 @@ export default function ReviewPage({ user }) {
             )}
 
             {/* Cryptographic SHA-256 Signature Lineage */}
-            <div
-              style={{
-                marginTop: '14px',
-                paddingTop: '10px',
-                borderTop: '1px solid var(--border-hairline)',
-                fontSize: '10px',
-                color: 'var(--text-muted)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '4px' }}>
-                <Lock style={{ width: '11px', height: '11px', color: '#15803d' }} />
-                <span style={{ fontWeight: 700, color: 'var(--text-body)' }}>SHA-256 LEDGER LINKAGE</span>
+            <div className="mt-3.5 pt-2.5 border-t border-border text-[11px] text-ink-tertiary">
+              <div className="flex items-center gap-1.5 mb-1.5 font-bold text-ink text-[10px] uppercase tracking-wider">
+                <Lock className="w-3 h-3 text-success" />
+                <span>SHA-256 Ledger Linkage</span>
               </div>
 
-              <div style={{ marginBottom: '4px' }}>
-                Record Hash:
-                <div
-                  className="font-mono-code"
-                  style={{
-                    fontSize: '9.5px',
-                    color: '#0f172a',
-                    backgroundColor: 'var(--surface-neutral)',
-                    padding: '3px 6px',
-                    borderRadius: '3px',
-                    wordBreak: 'break-all',
-                    marginTop: '2px',
-                  }}
-                >
+              <div className="mb-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] uppercase">Record Hash:</span>
+                  {(confirmedHash || screening.record_hash) && (
+                    <button
+                      onClick={() => copyHashToClipboard(confirmedHash || screening.record_hash)}
+                      className="text-[10px] text-accent hover:underline flex items-center gap-1"
+                    >
+                      {copiedHash ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />}
+                      <span>{copiedHash ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  )}
+                </div>
+                <div className="font-mono text-[10px] text-ink bg-surface-alt border border-border/70 p-1.5 rounded break-all mt-0.5">
                   {confirmedHash || screening.record_hash || 'PENDING COMMIT'}
                 </div>
               </div>
 
               {screening.prev_log_hash && (
                 <div>
-                  Previous Block:
-                  <div
-                    className="font-mono-code"
-                    style={{
-                      fontSize: '9.5px',
-                      color: 'var(--text-muted)',
-                      backgroundColor: 'var(--surface-neutral)',
-                      padding: '3px 6px',
-                      borderRadius: '3px',
-                      wordBreak: 'break-all',
-                      marginTop: '2px',
-                    }}
-                  >
+                  <span className="text-[10px] uppercase">Previous Block:</span>
+                  <div className="font-mono text-[10px] text-ink-tertiary bg-surface-alt border border-border/70 p-1.5 rounded break-all mt-0.5">
                     {screening.prev_log_hash}
                   </div>
                 </div>
               )}
             </div>
-          </div>
+          </Panel>
         </div>
       </div>
 
       {/* Confirmation Modal */}
-      {showConfirmModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 70,
-            backgroundColor: 'rgba(15,23,42,0.5)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px',
-          }}
-        >
-          <div
-            style={{
-              backgroundColor: '#ffffff',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '6px',
-              maxWidth: '440px',
-              width: '100%',
-              padding: '20px',
-              boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
-            }}
-          >
-            <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>
-              Confirm Determination Commitment
-            </div>
-            <p style={{ fontSize: '12px', color: 'var(--text-body)', lineHeight: 1.4, marginBottom: '14px' }}>
-              Are you sure you want to commit <strong>{pendingAction}</strong> for document{' '}
-              <strong className="font-mono-code">{extractedDocNum}</strong>?
-            </p>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <button
-                onClick={() => setShowConfirmModal(false)}
-                style={{
-                  padding: '6px 12px',
-                  backgroundColor: 'transparent',
-                  border: '1px solid var(--border-hairline)',
-                  borderRadius: '4px',
-                  fontSize: '12px',
-                  color: 'var(--text-body)',
-                  cursor: 'pointer',
-                }}
-              >
-                Cancel
-              </button>
-
-              <button
-                onClick={confirmAndSubmitDecision}
-                disabled={submitting}
-                style={{
-                  padding: '6px 14px',
-                  backgroundColor: pendingAction === 'APPROVE' ? '#15803d' : '#b91c1c',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '4px',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                {submitting ? 'Committing…' : `Commit ${pendingAction}`}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Modal
+        isOpen={showConfirmModal}
+        onClose={() => setShowConfirmModal(false)}
+        title="Confirm Determination Commitment"
+        size="sm"
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setShowConfirmModal(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant={pendingAction === 'APPROVE' ? 'success' : 'danger'}
+              size="sm"
+              loading={submitting}
+              onClick={confirmAndSubmitDecision}
+            >
+              Commit {pendingAction}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs text-ink-secondary leading-relaxed">
+          Are you sure you want to commit <strong>{pendingAction}</strong> for document{' '}
+          <strong className="font-mono">{extractedDocNum}</strong>?
+        </p>
+        <p className="text-[11px] text-ink-tertiary mt-2">
+          This determination will be cryptographically hashed with SHA-256 and appended to the immutable SSB audit ledger.
+        </p>
+      </Modal>
     </div>
   );
 }

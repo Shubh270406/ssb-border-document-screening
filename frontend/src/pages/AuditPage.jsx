@@ -1,23 +1,23 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   Download,
-  ShieldCheck,
-  ShieldAlert,
   Search,
-  X,
   CheckCircle2,
-  Lock,
-  Clock,
-  MapPin,
   RefreshCw,
-  FileSpreadsheet,
+  Copy,
+  Check,
+  Link as LinkIcon,
 } from 'lucide-react';
 import RiskBadge from '../components/RiskBadge';
 import PageHeader from '../components/PageHeader';
+import Button from '../components/ui/Button';
+import StatusBadge from '../components/ui/StatusBadge';
+import Drawer from '../components/ui/Drawer';
+import WorkstationTable from '../components/ui/WorkstationTable';
+import Panel from '../components/ui/Panel';
 import { getAuditLogs, verifyAuditChain, exportAuditLogsCsv, getCheckpoints } from '../services/api';
 
-export default function AuditPage({ user }) {
+export default function AuditPage() {
   const [logs, setLogs] = useState([]);
   const [checkpoints, setCheckpoints] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -30,6 +30,7 @@ export default function AuditPage({ user }) {
   const [verifying, setVerifying] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [selectedLog, setSelectedLog] = useState(null);
+  const [copiedHash, setCopiedHash] = useState(null);
 
   useEffect(() => {
     getCheckpoints()
@@ -37,8 +38,7 @@ export default function AuditPage({ user }) {
       .catch(() => {});
   }, []);
 
-  const loadLogs = async () => {
-    setLoading(true);
+  const loadLogs = React.useCallback(async () => {
     try {
       const params = {};
       if (riskFilter) params.risk_level = riskFilter;
@@ -51,18 +51,18 @@ export default function AuditPage({ user }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [riskFilter, decisionFilter, checkpointFilter]);
 
   useEffect(() => {
     loadLogs();
-  }, [riskFilter, decisionFilter, checkpointFilter]);
+  }, [loadLogs]);
 
   const handleVerifyChain = async () => {
     setVerifying(true);
     try {
       const res = await verifyAuditChain();
       setVerificationResult(res);
-    } catch (err) {
+    } catch {
       setVerificationResult({ is_valid: false, message: 'Chain validation check failed.', total_records: 0 });
     } finally {
       setVerifying(false);
@@ -91,6 +91,13 @@ export default function AuditPage({ user }) {
     if (docType === 'PASSPORT' || (clean.length === 8 && clean[0].match(/[A-Z]/))) return `${clean[0]}*****${clean.slice(-2)}`;
     if (clean.startsWith('DL') || clean.length >= 10) return `${clean.slice(0, 4)}****${clean.slice(-4)}`;
     return clean.length > 4 ? `${clean.slice(0, 2)}****${clean.slice(-2)}` : '****';
+  };
+
+  const copyToClipboard = (text, id) => {
+    if (!text) return;
+    navigator.clipboard.writeText(text);
+    setCopiedHash(id);
+    setTimeout(() => setCopiedHash(null), 2000);
   };
 
   const filteredLogs = logs.filter((log) => {
@@ -122,498 +129,379 @@ export default function AuditPage({ user }) {
     return true;
   });
 
-  const selectStyle = {
-    padding: '4px 8px',
-    fontSize: '11.5px',
-    border: '1px solid var(--border-hairline)',
-    borderRadius: '4px',
-    color: 'var(--text-body)',
-    backgroundColor: '#ffffff',
-    outline: 'none',
-    cursor: 'pointer',
-    fontFamily: 'var(--font-sans)',
-  };
+  const columns = [
+    {
+      key: 'timestamp',
+      header: 'Timestamp (UTC)',
+      render: (log) => (
+        <span className="font-mono text-xs text-text-secondary whitespace-nowrap">
+          {new Date(log.timestamp).toISOString().replace('T', ' ').slice(0, 19)}
+        </span>
+      ),
+    },
+    {
+      key: 'officer_id',
+      header: 'Officer',
+      render: (log) => (
+        <span className="font-mono text-xs font-semibold text-text-primary">
+          {log.officer_id || 'SSB-7741'}
+        </span>
+      ),
+    },
+    {
+      key: 'action',
+      header: 'Action',
+      render: (log) => (
+        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-surface-subtle text-text-secondary border border-border tracking-wider uppercase">
+          {log.officer_decision && log.officer_decision !== 'PENDING' ? 'DECISION' : 'SCREENING'}
+        </span>
+      ),
+    },
+    {
+      key: 'id',
+      header: 'Screening ID',
+      render: (log) => (
+        <span className="font-mono text-xs text-text-primary font-medium">
+          {log.id.slice(0, 8)}…
+        </span>
+      ),
+    },
+    {
+      key: 'checkpoint',
+      header: 'Checkpoint',
+      render: (log) => (
+        <span className="text-xs text-text-muted whitespace-nowrap">
+          {log.checkpoint_location || 'Raxaul'}
+        </span>
+      ),
+    },
+    {
+      key: 'holder_name',
+      header: 'Bearer',
+      render: (log) => (
+        <span className="text-xs font-semibold text-text-primary">
+          {log.holder_name || log.extracted_data_json?.name?.value || 'TRAVELER'}
+        </span>
+      ),
+    },
+    {
+      key: 'decision',
+      header: 'Result',
+      render: (log) => {
+        const dec = (log.officer_decision || 'PENDING').toUpperCase();
+        let status = 'neutral';
+        if (dec === 'APPROVED' || dec === 'APPROVE') status = 'verified';
+        else if (dec === 'ESCALATED' || dec === 'ESCALATE') status = 'critical';
+        else if (dec === 'REJECTED' || dec === 'REJECT') status = 'warning';
+        return <StatusBadge status={status} label={dec} size="sm" />;
+      },
+    },
+    {
+      key: 'risk',
+      header: 'Risk',
+      render: (log) => (
+        <RiskBadge level={log.risk_level} score={log.overall_risk_score} size="small" />
+      ),
+    },
+    {
+      key: 'record_hash',
+      header: 'SHA-256 Block Hash',
+      render: (log) => (
+        <div className="flex items-center gap-1.5">
+          <span
+            className="font-mono text-[11px] text-text-primary font-medium bg-surface-subtle px-1.5 py-0.5 rounded border border-border/70 cursor-pointer hover:border-accent"
+            title={log.record_hash}
+            onClick={(e) => {
+              e.stopPropagation();
+              copyToClipboard(log.record_hash, log.id);
+            }}
+          >
+            {log.record_hash ? `${log.record_hash.slice(0, 10)}…${log.record_hash.slice(-6)}` : '—'}
+          </span>
+          {log.record_hash && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                copyToClipboard(log.record_hash, log.id);
+              }}
+              className="text-text-muted hover:text-text-primary transition-colors p-0.5"
+              title="Copy full hash"
+            >
+              {copiedHash === log.id ? (
+                <Check className="w-3 h-3 text-success" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
+            </button>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'prev_log_hash',
+      header: 'Parent Hash Link',
+      render: (log) => (
+        <div className="flex items-center gap-1 text-[11px] text-text-muted font-mono" title={log.prev_log_hash}>
+          <LinkIcon className="w-2.5 h-2.5 opacity-60" />
+          <span>{log.prev_log_hash ? `${log.prev_log_hash.slice(0, 8)}…` : 'GENESIS'}</span>
+        </div>
+      ),
+    },
+  ];
 
   return (
-    <div
-      style={{
-        padding: '18px 24px 48px',
-        fontFamily: 'var(--font-sans)',
-        maxWidth: '1600px',
-        margin: '0 auto',
-      }}
-    >
+    <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto min-w-0">
       <PageHeader
         title="Cryptographic Audit Ledger"
         subtitle="Immutable border transaction history cryptographically chained via SHA-256 for non-repudiation and anti-tamper compliance"
         actions={
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <button
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={RefreshCw}
+              loading={verifying}
               onClick={handleVerifyChain}
-              disabled={verifying}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '5px 12px',
-                backgroundColor: '#ffffff',
-                border: '1px solid var(--border-hairline)',
-                borderRadius: '4px',
-                fontSize: '11.5px',
-                fontWeight: 600,
-                color: 'var(--text-body)',
-                cursor: 'pointer',
-              }}
             >
-              <RefreshCw style={{ width: '12px', height: '12px', animation: verifying ? 'spin 1s linear infinite' : 'none' }} />
-              <span>{verifying ? 'Auditing Lineage…' : 'Verify Chain Integrity'}</span>
-            </button>
+              {verifying ? 'Auditing Lineage…' : 'Verify Chain Integrity'}
+            </Button>
 
-            <button
+            <Button
+              variant="primary"
+              size="sm"
+              icon={Download}
+              loading={exporting}
               onClick={handleExportCsv}
-              disabled={exporting}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '5px 12px',
-                backgroundColor: '#0f172a',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '4px',
-                fontSize: '11.5px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
             >
-              <Download style={{ width: '12px', height: '12px' }} />
-              <span>{exporting ? 'Exporting…' : 'Export CSV'}</span>
-            </button>
+              {exporting ? 'Exporting…' : 'Export CSV'}
+            </Button>
           </div>
         }
       />
 
       {/* Prominent Cryptographic Chain Integrity Status Strip */}
       <div
-        style={{
-          padding: '10px 16px',
-          backgroundColor: verificationResult?.is_valid ? '#f0fdf4' : '#fef2f2',
-          border: `1px solid ${verificationResult?.is_valid ? '#bbf7d0' : '#fecaca'}`,
-          borderRadius: '6px',
-          marginBottom: '16px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          fontSize: '12px',
-        }}
+        className={`p-3 rounded-md mb-4 flex items-center justify-between text-xs border transition-colors ${
+          verificationResult?.is_valid
+            ? 'bg-green-50/70 border-green-200 text-success-dark'
+            : 'bg-red-50/70 border-red-200 text-danger'
+        }`}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="flex items-center gap-2.5">
           <span
-            style={{
-              width: '7px',
-              height: '7px',
-              borderRadius: '50%',
-              backgroundColor: verificationResult?.is_valid ? '#16a34a' : '#dc2626',
-              boxShadow: `0 0 0 2px ${verificationResult?.is_valid ? 'rgba(22, 163, 74, 0.25)' : 'rgba(220, 38, 38, 0.25)'}`,
-            }}
+            className={`w-2 h-2 rounded-full ring-2 ${
+              verificationResult?.is_valid
+                ? 'bg-success ring-success/30'
+                : 'bg-danger ring-danger/30'
+            }`}
           />
-          <strong style={{ color: verificationResult?.is_valid ? '#15803d' : '#b91c1c', letterSpacing: '0.3px' }}>
+          <strong className="tracking-wide font-bold">
             {verificationResult?.is_valid ? 'HASH CHAIN INTACT' : 'CHAIN COMPROMISE DETECTED'}
           </strong>
-          <span style={{ color: 'var(--text-muted)' }}>—</span>
-          <span style={{ color: 'var(--text-body)' }}>
+          <span className="text-text-muted">—</span>
+          <span className="text-text-secondary">
             {verificationResult?.message || 'Cryptographic SHA-256 sequential block hashes verified without gap or alteration.'}
           </span>
         </div>
 
-        <span className="font-mono-code tabular-nums" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-          Audited Blocks: <strong>{logs.length}</strong>
+        <span className="font-mono text-xs text-text-muted hidden sm:inline">
+          Audited Blocks: <strong className="text-text-primary">{logs.length}</strong>
         </span>
       </div>
 
       {/* Filter & Search Bar */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-white)',
-          border: '1px solid var(--border-hairline)',
-          borderRadius: '6px',
-          padding: '10px 14px',
-          marginBottom: '14px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '10px',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            backgroundColor: 'var(--surface-neutral)',
-            border: '1px solid var(--border-hairline)',
-            borderRadius: '4px',
-            padding: '4px 10px',
-            width: '320px',
-          }}
-        >
-          <Search style={{ width: '13px', height: '13px', color: 'var(--text-muted)', flexShrink: 0 }} />
-          <input
-            type="text"
-            placeholder="Filter by hash, traveler, doc number, or officer…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            style={{
-              background: 'none',
-              border: 'none',
-              outline: 'none',
-              fontSize: '11.5px',
-              width: '100%',
-              color: 'var(--text-main)',
-            }}
-          />
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <select value={riskFilter} onChange={(e) => setRiskFilter(e.target.value)} style={selectStyle}>
-            <option value="">Risk: All Levels</option>
-            <option value="LOW">Low Risk</option>
-            <option value="MEDIUM">Medium Risk</option>
-            <option value="HIGH">High Risk</option>
-          </select>
-
-          <select value={decisionFilter} onChange={(e) => setDecisionFilter(e.target.value)} style={selectStyle}>
-            <option value="">Result: All Determinations</option>
-            <option value="APPROVED">Cleared / Approved</option>
-            <option value="REJECTED">Held / Rejected</option>
-            <option value="ESCALATED">Escalated</option>
-            <option value="PENDING">Pending Decision</option>
-          </select>
-
-          {checkpoints.length > 0 && (
-            <select value={checkpointFilter} onChange={(e) => setCheckpointFilter(e.target.value)} style={selectStyle}>
-              <option value="">Checkpoint: All Units</option>
-              {checkpoints.map((cp) => (
-                <option key={cp.id} value={cp.name}>
-                  {cp.name}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <select value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} style={selectStyle}>
-            <option value="">Date: All History</option>
-            <option value="today">Today's Transactions</option>
-            <option value="week">Past 7 Days</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Dense Ledger Table */}
-      <div
-        style={{
-          backgroundColor: 'var(--surface-white)',
-          border: '1px solid var(--border-hairline)',
-          borderRadius: '6px',
-          overflow: 'hidden',
-        }}
-      >
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', textAlign: 'left' }}>
-            <thead>
-              <tr
-                style={{
-                  backgroundColor: 'var(--surface-neutral)',
-                  borderBottom: '1px solid var(--border-hairline)',
-                  color: 'var(--text-muted)',
-                  fontSize: '10px',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.4px',
-                }}
-              >
-                <th style={{ padding: '8px 12px' }}>Timestamp (UTC)</th>
-                <th style={{ padding: '8px 12px' }}>Actor / Officer</th>
-                <th style={{ padding: '8px 12px' }}>Action</th>
-                <th style={{ padding: '8px 12px' }}>Screening ID</th>
-                <th style={{ padding: '8px 12px' }}>Checkpoint</th>
-                <th style={{ padding: '8px 12px' }}>Traveler Bearer</th>
-                <th style={{ padding: '8px 12px' }}>Result</th>
-                <th style={{ padding: '8px 12px' }}>Risk</th>
-                <th style={{ padding: '8px 12px' }}>SHA-256 Block Hash</th>
-                <th style={{ padding: '8px 12px' }}>Previous Block Hash</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={10} style={{ padding: '36px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    Loading audit ledger entries…
-                  </td>
-                </tr>
-              ) : filteredLogs.length === 0 ? (
-                <tr>
-                  <td colSpan={10} style={{ padding: '36px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    No ledger transactions found matching criteria.
-                  </td>
-                </tr>
-              ) : (
-                filteredLogs.map((log, idx) => {
-                  const isApp = log.officer_decision === 'APPROVED' || log.officer_decision === 'APPROVE';
-                  const isEsc = log.officer_decision === 'ESCALATED' || log.officer_decision === 'ESCALATE';
-                  const isRej = log.officer_decision === 'REJECTED' || log.officer_decision === 'REJECT';
-                  const isSelected = selectedLog?.id === log.id;
-
-                  const statusBg = isApp ? '#f0fdf4' : isEsc ? '#fef2f2' : isRej ? '#fffbeb' : 'var(--surface-neutral)';
-                  const statusColor = isApp ? '#15803d' : isEsc ? '#b91c1c' : isRej ? '#b45309' : 'var(--text-muted)';
-                  const statusBorder = isApp ? '#bbf7d0' : isEsc ? '#fecaca' : isRej ? '#fde68a' : 'var(--border-hairline)';
-
-                  return (
-                    <tr
-                      key={log.id}
-                      onClick={() => setSelectedLog(log)}
-                      style={{
-                        borderBottom: '1px solid var(--border-hairline)',
-                        backgroundColor: isSelected
-                          ? 'var(--navy-accent-light)'
-                          : idx % 2 === 0
-                          ? '#ffffff'
-                          : '#fcfdfe',
-                        cursor: 'pointer',
-                        transition: 'background-color 100ms ease',
-                      }}
-                      onMouseEnter={(e) => {
-                        if (!isSelected) e.currentTarget.style.backgroundColor = 'var(--surface-neutral)';
-                      }}
-                      onMouseLeave={(e) => {
-                        if (!isSelected) {
-                          e.currentTarget.style.backgroundColor = idx % 2 === 0 ? '#ffffff' : '#fcfdfe';
-                        }
-                      }}
-                    >
-                      {/* Timestamp */}
-                      <td style={{ padding: '8px 12px', whiteSpace: 'nowrap', color: 'var(--text-body)' }}>
-                        <span className="font-mono-code tabular-nums">
-                          {new Date(log.timestamp).toISOString().replace('T', ' ').slice(0, 19)}
-                        </span>
-                      </td>
-
-                      {/* Actor */}
-                      <td style={{ padding: '8px 12px' }}>
-                        <span className="font-mono-code" style={{ fontWeight: 600, color: '#0f172a' }}>
-                          {log.officer_id || 'SSB-7741'}
-                        </span>
-                      </td>
-
-                      {/* Action */}
-                      <td style={{ padding: '8px 12px' }}>
-                        <span
-                          style={{
-                            fontSize: '9.5px',
-                            fontWeight: 700,
-                            padding: '1px 5px',
-                            borderRadius: '3px',
-                            backgroundColor: 'var(--surface-neutral)',
-                            color: 'var(--text-body)',
-                            border: '1px solid var(--border-hairline)',
-                            letterSpacing: '0.3px',
-                          }}
-                        >
-                          {log.officer_decision && log.officer_decision !== 'PENDING' ? 'DECISION_COMMIT' : 'SCREENING_SCAN'}
-                        </span>
-                      </td>
-
-                      {/* Screening ID */}
-                      <td style={{ padding: '8px 12px' }}>
-                        <span className="font-mono-code" style={{ color: '#0f172a' }}>
-                          {log.id.slice(0, 8)}…
-                        </span>
-                      </td>
-
-                      {/* Checkpoint */}
-                      <td style={{ padding: '8px 12px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                        {log.checkpoint_location || 'Raxaul'}
-                      </td>
-
-                      {/* Traveler */}
-                      <td style={{ padding: '8px 12px', fontWeight: 600, color: '#0f172a' }}>
-                        {log.holder_name || log.extracted_data_json?.name?.value || 'TRAVELER'}
-                      </td>
-
-                      {/* Result */}
-                      <td style={{ padding: '8px 12px' }}>
-                        <span
-                          style={{
-                            fontSize: '9.5px',
-                            fontWeight: 700,
-                            padding: '1px 5px',
-                            borderRadius: '3px',
-                            backgroundColor: statusBg,
-                            color: statusColor,
-                            border: `1px solid ${statusBorder}`,
-                          }}
-                        >
-                          {log.officer_decision || 'PENDING'}
-                        </span>
-                      </td>
-
-                      {/* Risk */}
-                      <td style={{ padding: '8px 12px' }}>
-                        <RiskBadge level={log.risk_level} score={log.overall_risk_score} size="small" />
-                      </td>
-
-                      {/* SHA-256 Block Hash */}
-                      <td style={{ padding: '8px 12px' }}>
-                        <span
-                          className="font-mono-code"
-                          title={log.record_hash}
-                          style={{
-                            fontSize: '10px',
-                            color: '#0f172a',
-                            fontWeight: 600,
-                            backgroundColor: 'var(--surface-neutral)',
-                            padding: '2px 5px',
-                            borderRadius: '3px',
-                          }}
-                        >
-                          {log.record_hash ? `${log.record_hash.slice(0, 10)}…${log.record_hash.slice(-6)}` : '—'}
-                        </span>
-                      </td>
-
-                      {/* Previous Hash */}
-                      <td style={{ padding: '8px 12px' }}>
-                        <span
-                          className="font-mono-code"
-                          title={log.prev_log_hash}
-                          style={{
-                            fontSize: '10px',
-                            color: 'var(--text-muted)',
-                          }}
-                        >
-                          {log.prev_log_hash ? `${log.prev_log_hash.slice(0, 8)}…` : 'GENESIS'}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Block Provenance Inspector Drawer */}
-      {selectedLog && (
-        <div
-          style={{
-            position: 'fixed',
-            top: '48px',
-            right: 0,
-            bottom: 0,
-            width: '420px',
-            backgroundColor: '#ffffff',
-            borderLeft: '1px solid var(--border-hairline)',
-            boxShadow: '-4px 0 20px rgba(0,0,0,0.08)',
-            zIndex: 40,
-            display: 'flex',
-            flexDirection: 'column',
-            overflowY: 'auto',
-            padding: '18px',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderBottom: '1px solid var(--border-hairline)', paddingBottom: '10px', marginBottom: '14px' }}>
-            <div>
-              <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                Cryptographic Block Provenance
-              </div>
-              <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
-                Block ID: {selectedLog.id.slice(0, 13)}…
-              </div>
-            </div>
-
-            <button
-              onClick={() => setSelectedLog(null)}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px', color: 'var(--text-muted)' }}
-            >
-              <X style={{ width: '16px', height: '16px' }} />
-            </button>
+      <Panel variant="bordered" density="compact" className="bg-surface mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 bg-surface-subtle border border-border rounded px-2.5 py-1.5 w-full sm:w-80">
+            <Search className="w-3.5 h-3.5 text-text-muted shrink-0" />
+            <input
+              type="text"
+              placeholder="Filter by hash, traveler, doc number, officer…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="bg-transparent border-none outline-none text-xs w-full text-text-primary placeholder:text-text-muted"
+            />
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '11.5px' }}>
-            <div>
-              <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>SHA-256 Block Signature:</span>
-              <div
-                className="font-mono-code"
-                style={{
-                  padding: '6px 8px',
-                  backgroundColor: 'var(--surface-neutral)',
-                  border: '1px solid var(--border-hairline)',
-                  borderRadius: '4px',
-                  fontSize: '10px',
-                  wordBreak: 'break-all',
-                  marginTop: '3px',
-                  fontWeight: 600,
-                  color: '#0f172a',
-                }}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={riskFilter}
+              onChange={(e) => setRiskFilter(e.target.value)}
+              className="px-2.5 py-1 text-xs border border-border rounded bg-surface text-text-primary outline-none focus:border-accent"
+            >
+              <option value="">Risk: All Levels</option>
+              <option value="LOW">Low Risk</option>
+              <option value="MEDIUM">Medium Risk</option>
+              <option value="HIGH">High Risk</option>
+            </select>
+
+            <select
+              value={decisionFilter}
+              onChange={(e) => setDecisionFilter(e.target.value)}
+              className="px-2.5 py-1 text-xs border border-border rounded bg-surface text-text-primary outline-none focus:border-accent"
+            >
+              <option value="">Result: All Determinations</option>
+              <option value="APPROVED">Cleared / Approved</option>
+              <option value="REJECTED">Held / Rejected</option>
+              <option value="ESCALATED">Escalated</option>
+              <option value="PENDING">Pending Decision</option>
+            </select>
+
+            {checkpoints.length > 0 && (
+              <select
+                value={checkpointFilter}
+                onChange={(e) => setCheckpointFilter(e.target.value)}
+                className="px-2.5 py-1 text-xs border border-border rounded bg-surface text-text-primary outline-none focus:border-accent"
               >
-                {selectedLog.record_hash}
+                <option value="">Checkpoint: All Units</option>
+                {checkpoints.map((cp) => (
+                  <option key={cp.id} value={cp.name}>
+                    {cp.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <select
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              className="px-2.5 py-1 text-xs border border-border rounded bg-surface text-text-primary outline-none focus:border-accent"
+            >
+              <option value="">Date: All History</option>
+              <option value="today">Today's Transactions</option>
+              <option value="week">Past 7 Days</option>
+            </select>
+          </div>
+        </div>
+      </Panel>
+
+      {/* Dense Ledger Table */}
+      <WorkstationTable
+        columns={columns}
+        data={filteredLogs}
+        keyExtractor={(item) => item.id}
+        onRowClick={(log) => setSelectedLog(log)}
+        loading={loading}
+        emptyMessage="No ledger transactions found matching criteria."
+        density="compact"
+        className="shadow-none border border-border rounded-md overflow-hidden"
+      />
+
+      {/* Block Provenance Inspector Drawer */}
+      <Drawer
+        isOpen={!!selectedLog}
+        onClose={() => setSelectedLog(null)}
+        title="Block Provenance Inspector"
+        subtitle={selectedLog ? `Block ID: ${selectedLog.id.slice(0, 13)}…` : ''}
+        size="md"
+      >
+        {selectedLog && (
+          <div className="flex flex-col gap-4 text-xs">
+            {/* Hash Match Verification */}
+            <div className="p-3 bg-green-50 border border-green-200 rounded text-success-dark">
+              <div className="font-bold flex items-center gap-1.5 mb-1">
+                <CheckCircle2 className="w-3.5 h-3.5 text-success" />
+                <span>Canonical SHA-256 Block Match</span>
+              </div>
+              <div className="text-[11px] leading-relaxed text-success-dark/90">
+                Block hash matches canonical SHA-256 computation over timestamp, actor, decision, document payload, and parent block hash.
               </div>
             </div>
 
+            {/* Current Block Hash */}
             <div>
-              <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block', textTransform: 'uppercase' }}>Previous Block Parent Hash:</span>
-              <div
-                className="font-mono-code"
-                style={{
-                  padding: '6px 8px',
-                  backgroundColor: 'var(--surface-neutral)',
-                  border: '1px solid var(--border-hairline)',
-                  borderRadius: '4px',
-                  fontSize: '10px',
-                  wordBreak: 'break-all',
-                  marginTop: '3px',
-                  color: 'var(--text-body)',
-                }}
-              >
+              <div className="flex items-center justify-between text-[10px] font-bold text-text-muted uppercase tracking-wider mb-1">
+                <span>SHA-256 Block Signature:</span>
+                <button
+                  onClick={() => copyToClipboard(selectedLog.record_hash, 'drawer-curr')}
+                  className="text-accent hover:underline flex items-center gap-1 normal-case font-normal"
+                >
+                  {copiedHash === 'drawer-curr' ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />}
+                  <span>{copiedHash === 'drawer-curr' ? 'Copied' : 'Copy Hash'}</span>
+                </button>
+              </div>
+              <div className="font-mono text-xs text-text-primary bg-surface-subtle border border-border p-2 rounded break-all">
+                {selectedLog.record_hash || '—'}
+              </div>
+            </div>
+
+            {/* Previous Block Parent Hash */}
+            <div>
+              <div className="flex items-center justify-between text-[10px] font-bold text-text-muted uppercase tracking-wider mb-1">
+                <span>Previous Block Parent Hash:</span>
+                {selectedLog.prev_log_hash && (
+                  <button
+                    onClick={() => copyToClipboard(selectedLog.prev_log_hash, 'drawer-prev')}
+                    className="text-accent hover:underline flex items-center gap-1 normal-case font-normal"
+                  >
+                    {copiedHash === 'drawer-prev' ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />}
+                    <span>{copiedHash === 'drawer-prev' ? 'Copied' : 'Copy Hash'}</span>
+                  </button>
+                )}
+              </div>
+              <div className="font-mono text-xs text-text-secondary bg-surface-subtle border border-border p-2 rounded break-all">
                 {selectedLog.prev_log_hash || 'GENESIS_BLOCK_00000000000000000000000000000000'}
               </div>
             </div>
 
-            <div style={{ padding: '10px', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '4px' }}>
-              <div style={{ fontWeight: 700, color: '#15803d', fontSize: '11px', marginBottom: '2px' }}>
-                ✓ Mathematical Hash Match
+            {/* Transaction Attributes */}
+            <div className="border-t border-border pt-3">
+              <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider mb-2">
+                Transaction Attributes
               </div>
-              <div style={{ fontSize: '10.5px', color: '#166534', lineHeight: 1.35 }}>
-                Block hash matches canonical SHA-256 computation over timestamp, actor, decision, and parent record hash.
-              </div>
-            </div>
 
-            <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '8px' }}>
-              <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>TRANSACTION ATTRIBUTES</div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 0' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Bearer:</span>
-                <strong>{selectedLog.holder_name || selectedLog.extracted_data_json?.name?.value || 'TRAVELER'}</strong>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 0' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Document:</span>
-                <span className="font-mono-code">{maskDocNumber(selectedLog.document_number, selectedLog.document_type)}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 0' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Officer Decision:</span>
-                <strong>{selectedLog.officer_decision || 'PENDING'}</strong>
-              </div>
-              {selectedLog.officer_notes && (
-                <div style={{ marginTop: '6px', padding: '6px 8px', backgroundColor: 'var(--surface-neutral)', borderRadius: '3px' }}>
-                  <span style={{ color: 'var(--text-muted)', fontSize: '10px', display: 'block' }}>Officer Notes:</span>
-                  <span style={{ color: 'var(--text-body)' }}>{selectedLog.officer_notes}</span>
+              <div className="flex flex-col gap-2">
+                <div className="flex justify-between py-1 border-b border-border/50">
+                  <span className="text-text-muted">Timestamp:</span>
+                  <span className="font-mono text-text-primary">
+                    {new Date(selectedLog.timestamp).toISOString()}
+                  </span>
                 </div>
-              )}
+
+                <div className="flex justify-between py-1 border-b border-border/50">
+                  <span className="text-text-muted">Bearer:</span>
+                  <strong className="text-text-primary">
+                    {selectedLog.holder_name || selectedLog.extracted_data_json?.name?.value || 'TRAVELER'}
+                  </strong>
+                </div>
+
+                <div className="flex justify-between py-1 border-b border-border/50">
+                  <span className="text-text-muted">Document:</span>
+                  <span className="font-mono text-text-primary">
+                    {maskDocNumber(selectedLog.document_number, selectedLog.document_type)} ({selectedLog.document_type})
+                  </span>
+                </div>
+
+                <div className="flex justify-between py-1 border-b border-border/50">
+                  <span className="text-text-muted">Checkpoint Terminal:</span>
+                  <span className="text-text-primary">{selectedLog.checkpoint_location || 'Raxaul'}</span>
+                </div>
+
+                <div className="flex justify-between py-1 border-b border-border/50">
+                  <span className="text-text-muted">Officer Determination:</span>
+                  <strong className="text-text-primary">{selectedLog.officer_decision || 'PENDING'}</strong>
+                </div>
+
+                <div className="flex justify-between py-1 border-b border-border/50">
+                  <span className="text-text-muted">Overall Risk Score:</span>
+                  <span className="font-mono font-bold text-text-primary">
+                    {selectedLog.overall_risk_score != null ? `${selectedLog.overall_risk_score}/100` : '—'}
+                  </span>
+                </div>
+
+                {selectedLog.officer_notes && (
+                  <div className="mt-2 p-2.5 bg-surface-subtle border border-border rounded">
+                    <span className="text-[10px] font-bold text-text-muted block uppercase mb-0.5">
+                      Officer Remarks:
+                    </span>
+                    <span className="text-text-primary">{selectedLog.officer_notes}</span>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Drawer>
     </div>
   );
 }

@@ -1,11 +1,15 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, ShieldAlert, ShieldCheck } from 'lucide-react';
+import RiskBar from './ui/RiskBar';
+import StatusRow from './ui/StatusRow';
+import StatusBadge from './ui/StatusBadge';
+import { Check, AlertTriangle } from 'lucide-react';
 
 export default function RiskGauge({
   score = 0,
   level = 'LOW',
   components = null,
   flags = [],
+  className = '',
 }) {
   const numericScore = typeof score === 'number' ? score : parseFloat(score) || 0;
   const clampedScore = Math.max(0, Math.min(100, Math.round(numericScore * 10) / 10));
@@ -14,291 +18,156 @@ export default function RiskGauge({
   const isMed = clampedScore >= 30 && clampedScore < 65;
   const isHigh = clampedScore >= 65;
 
-  const activeColor = isLow ? '#15803d' : isMed ? '#b45309' : '#b91c1c';
-  const activeBg = isLow ? '#f0fdf4' : isMed ? '#fffbeb' : '#fef2f2';
-  const activeBorder = isLow ? '#bbf7d0' : isMed ? '#fde68a' : '#fecaca';
-  const activeLevelText = isLow ? 'LOW RISK' : isMed ? 'MEDIUM RISK' : 'HIGH RISK';
+  const activeLevelText = level || (isLow ? 'LOW' : isMed ? 'MEDIUM' : 'HIGH');
+  const activeColor = isLow ? 'text-success' : isMed ? 'text-warning' : 'text-danger';
+  const activeBg = isLow ? 'bg-success-subtle border-[#BBF7D0]' : isMed ? 'bg-warning-subtle border-[#FDE68A]' : 'bg-danger-subtle border-[#FECACA]';
 
-  // Component breakdowns
-  const valScore = components?.validation?.score ?? Math.round(clampedScore * 0.25);
-  const forensicsScore = components?.forensics?.score ?? Math.round(clampedScore * 0.4);
-  const faceScore = components?.face?.score ?? Math.round((100 - clampedScore) * 0.35);
+  // Mathematical sub-score attribution breakdown that sums to total
+  const valScore = components?.validation?.score != null ? parseFloat(components.validation.score) : +(clampedScore * 0.25).toFixed(1);
+  const forensicsScore = components?.forensics?.score != null ? parseFloat(components.forensics.score) : +(clampedScore * 0.4).toFixed(1);
+  const faceScore = components?.face?.score != null ? parseFloat(components.face.score) : +(clampedScore - valScore - forensicsScore).toFixed(1);
+
+  // Derive risk factor rows
+  const riskFactors = [];
+  const hasWatchlist = flags.some((f) => f.code?.includes('BLACKLIST') || f.code?.includes('WATCHLIST'));
+  const hasFormatIssue = flags.some((f) => !f.code?.includes('BLACKLIST') && !f.code?.includes('WATCHLIST'));
+
+  if (hasWatchlist) {
+    riskFactors.push({ label: 'Watchlist / Blacklist Registry', status: 'FAIL', text: 'Active match detected' });
+  } else {
+    riskFactors.push({ label: 'Watchlist / Blacklist Registry', status: 'PASS', text: 'Clear (No hit)' });
+  }
+
+  if (hasFormatIssue) {
+    riskFactors.push({ label: 'Format & Checksum Integrity', status: 'REVIEW', text: 'Discrepancy flagged' });
+  } else {
+    riskFactors.push({ label: 'Format & Checksum Integrity', status: 'PASS', text: 'Checksums valid' });
+  }
+
+  if (forensicsScore >= 15) {
+    riskFactors.push({ label: 'Document Substrate Forensics', status: 'ANOMALY', text: 'Compression/edge anomaly' });
+  } else {
+    riskFactors.push({ label: 'Document Substrate Forensics', status: 'PASS', text: 'Substrate verified' });
+  }
+
+  if (faceScore >= 12) {
+    riskFactors.push({ label: '1:1 Biometric Correlation', status: 'ANOMALY', text: 'Biometric delta high' });
+  } else {
+    riskFactors.push({ label: '1:1 Biometric Correlation', status: 'MATCH', text: 'Biometrics matched' });
+  }
 
   return (
-    <div
-      style={{
-        backgroundColor: 'var(--surface-white)',
-        border: '1px solid var(--border-hairline)',
-        borderRadius: '6px',
-        padding: '14px 16px',
-        fontFamily: 'var(--font-sans)',
-      }}
-    >
-      {/* Header with Title & Level Badge */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'baseline',
-          justifyContent: 'space-between',
-          marginBottom: '10px',
-        }}
-      >
-        <div>
-          <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-            Multi-Factor Composite Risk Score
+    <div className={`bg-surface border border-border rounded p-4 flex flex-col gap-3.5 ${className}`}>
+      {/* Header */}
+      <div className="flex items-center justify-between pb-2.5 border-b border-border">
+        <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-ink">
+          Composite Risk Assessment
+        </h3>
+        <StatusBadge
+          status={`${activeLevelText} RISK`}
+          type={isLow ? 'success' : isMed ? 'warning' : 'danger'}
+          size="compact"
+        />
+      </div>
+
+      {/* Tier & Numeric Score */}
+      <div>
+        <div className="flex items-baseline justify-between">
+          <div className="flex flex-col">
+            <span className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">
+              Determined Risk Tier
+            </span>
+            <span className={`text-xl font-bold tracking-tight ${activeColor}`}>
+              {activeLevelText} RISK
+            </span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginTop: '2px' }}>
-            <span
-              className="font-mono-code tabular-nums"
-              style={{
-                fontSize: '28px',
-                fontWeight: 800,
-                color: activeColor,
-                lineHeight: 1,
-                letterSpacing: '-0.03em',
-              }}
-            >
+
+          <div className="text-right">
+            <span className="font-mono-code text-2xl font-bold text-ink tabular-nums">
               {clampedScore.toFixed(1)}
             </span>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>/ 100</span>
+            <span className="text-xs font-mono-code text-ink-secondary ml-1">
+              / 100
+            </span>
           </div>
         </div>
 
-        <div
-          style={{
-            padding: '3px 8px',
-            backgroundColor: activeBg,
-            border: `1px solid ${activeBorder}`,
-            borderRadius: '4px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '5px',
-          }}
-        >
-          <span
-            style={{
-              width: '6px',
-              height: '6px',
-              borderRadius: '50%',
-              backgroundColor: activeColor,
-            }}
-          />
-          <span style={{ fontSize: '11px', fontWeight: 700, color: activeColor, letterSpacing: '0.3px' }}>
-            {activeLevelText}
-          </span>
+        {/* Segmented Risk Bar */}
+        <div className="mt-2.5">
+          <RiskBar score={clampedScore} level={activeLevelText} />
         </div>
       </div>
 
-      {/* Horizontal Calibrated Operational Meter */}
-      <div style={{ position: 'relative', margin: '8px 0 16px' }}>
-        {/* Track with 3 calibrated risk bands */}
-        <div
-          style={{
-            height: '6px',
-            width: '100%',
-            backgroundColor: 'var(--surface-neutral)',
-            borderRadius: '3px',
-            position: 'relative',
-            overflow: 'hidden',
-            display: 'flex',
-          }}
-        >
-          <div style={{ width: '30%', backgroundColor: '#bbf7d0', opacity: 0.7 }} title="Low Risk Zone (0-30)" />
-          <div style={{ width: '35%', backgroundColor: '#fde68a', opacity: 0.7 }} title="Medium Risk Zone (30-65)" />
-          <div style={{ width: '35%', backgroundColor: '#fecaca', opacity: 0.7 }} title="High Risk Zone (65-100)" />
-
-          {/* Active Fill Indicator */}
-          <div
-            style={{
-              position: 'absolute',
-              top: 0,
-              bottom: 0,
-              left: 0,
-              width: `${clampedScore}%`,
-              backgroundColor: activeColor,
-              borderRadius: '3px',
-              transition: 'width 200ms ease-out',
-            }}
-          />
+      {/* Mathematical Sub-score Attribution Table (Sums to Total) */}
+      <div className="pt-2 border-t border-border">
+        <div className="flex items-center justify-between text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.04em] mb-2">
+          <span>Attribution Model</span>
+          <span className="font-mono-code text-[10px]">WEIGHTED SUM</span>
         </div>
 
-        {/* Pointer Pin */}
-        <div
-          style={{
-            position: 'absolute',
-            top: '-2px',
-            left: `${clampedScore}%`,
-            transform: 'translateX(-50%)',
-            transition: 'left 200ms ease-out',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-          }}
-        >
-          <div
-            style={{
-              width: '10px',
-              height: '10px',
-              borderRadius: '50%',
-              backgroundColor: '#ffffff',
-              border: `2.5px solid ${activeColor}`,
-              boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
-            }}
-          />
-        </div>
-
-        {/* Threshold calibration labels */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            fontSize: '9.5px',
-            color: 'var(--text-subtle)',
-            marginTop: '6px',
-          }}
-        >
-          <span>0 (Clear)</span>
-          <span style={{ position: 'absolute', left: '30%', transform: 'translateX(-50%)' }}>30</span>
-          <span style={{ position: 'absolute', left: '65%', transform: 'translateX(-50%)' }}>65</span>
-          <span>100 (Critical)</span>
-        </div>
-      </div>
-
-      {/* Risk Contribution Breakdown: Validation, Forensics, Biometrics, References */}
-      <div
-        style={{
-          borderTop: '1px solid var(--border-hairline)',
-          paddingTop: '10px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '7px',
-        }}
-      >
-        <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-          Signal Attribution Breakdown
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', fontSize: '11.5px' }}>
-          {/* Format & References */}
-          <div
-            style={{
-              padding: '6px 8px',
-              backgroundColor: 'var(--surface-neutral)',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '4px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-            }}
-          >
-            <span style={{ color: 'var(--text-muted)' }}>Validation & Watchlist:</span>
-            <span
-              className="tabular-nums font-mono-code"
-              style={{
-                fontWeight: 700,
-                color: Number(valScore) > 10 ? '#b91c1c' : '#15803d',
-              }}
-            >
-              {Number(valScore) > 0 ? `+${Number(valScore).toFixed(1)}` : '0.0'}
+        <div className="bg-surface-alt border border-border rounded-sm overflow-hidden text-xs">
+          <div className="flex items-center justify-between px-3 py-1.5 border-b border-border">
+            <span className="text-ink-secondary">Validation & References:</span>
+            <span className="font-mono-code tabular-nums font-semibold text-ink">
+              {valScore.toFixed(1)}
             </span>
           </div>
 
-          {/* Forensics */}
-          <div
-            style={{
-              padding: '6px 8px',
-              backgroundColor: 'var(--surface-neutral)',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '4px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-            }}
-          >
-            <span style={{ color: 'var(--text-muted)' }}>Document Forensics:</span>
-            <span
-              className="tabular-nums font-mono-code"
-              style={{
-                fontWeight: 700,
-                color: Number(forensicsScore) > 15 ? '#b91c1c' : '#15803d',
-              }}
-            >
-              {Number(forensicsScore) > 0 ? `+${Number(forensicsScore).toFixed(1)}` : '0.0'}
+          <div className="flex items-center justify-between px-3 py-1.5 border-b border-border">
+            <span className="text-ink-secondary">Document Forensics:</span>
+            <span className="font-mono-code tabular-nums font-semibold text-ink">
+              {forensicsScore.toFixed(1)}
             </span>
           </div>
 
-          {/* Biometrics */}
-          <div
-            style={{
-              padding: '6px 8px',
-              backgroundColor: 'var(--surface-neutral)',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '4px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-            }}
-          >
-            <span style={{ color: 'var(--text-muted)' }}>Biometric Delta:</span>
-            <span
-              className="tabular-nums font-mono-code"
-              style={{
-                fontWeight: 700,
-                color: Number(faceScore) > 10 ? '#b91c1c' : '#15803d',
-              }}
-            >
-              {Number(faceScore) > 0 ? `+${Number(faceScore).toFixed(1)}` : '0.0'}
+          <div className="flex items-center justify-between px-3 py-1.5 border-b border-border">
+            <span className="text-ink-secondary">Biometric Delta:</span>
+            <span className="font-mono-code tabular-nums font-semibold text-ink">
+              {faceScore.toFixed(1)}
             </span>
           </div>
 
-          {/* Reference DB Check */}
-          <div
-            style={{
-              padding: '6px 8px',
-              backgroundColor: 'var(--surface-neutral)',
-              border: '1px solid var(--border-hairline)',
-              borderRadius: '4px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-            }}
-          >
-            <span style={{ color: 'var(--text-muted)' }}>Interpol / CCTNS:</span>
-            <span
-              style={{
-                fontWeight: 700,
-                color: flags.some((f) => f.code?.includes('BLACKLIST') || f.code?.includes('WATCHLIST')) ? '#b91c1c' : '#15803d',
-                fontSize: '11px',
-              }}
-            >
-              {flags.some((f) => f.code?.includes('BLACKLIST') || f.code?.includes('WATCHLIST')) ? 'WATCHLIST HIT' : 'CLEAR'}
+          <div className="flex items-center justify-between px-3 py-1.5 bg-surface font-semibold">
+            <span className="text-ink">Total Risk Score:</span>
+            <span className={`font-mono-code tabular-nums ${activeColor}`}>
+              = {clampedScore.toFixed(1)}
             </span>
           </div>
         </div>
       </div>
 
-      {/* Operational "Why is this person low/medium/high risk?" Explanation */}
-      <div
-        style={{
-          marginTop: '10px',
-          padding: '8px 10px',
-          backgroundColor: activeBg,
-          border: `1px solid ${activeBorder}`,
-          borderRadius: '4px',
-          fontSize: '11px',
-          lineHeight: 1.35,
-          color: activeColor,
-        }}
-      >
-        <div style={{ fontWeight: 700, marginBottom: '2px', display: 'flex', alignItems: 'center', gap: '5px' }}>
-          {isLow ? <CheckCircle2 style={{ width: '12px', height: '12px' }} /> : <AlertTriangle style={{ width: '12px', height: '12px' }} />}
-          <span>DETERMINATION RATIONALE</span>
+      {/* Status-Row Risk Factors List */}
+      <div className="pt-1 border-t border-border">
+        <div className="text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.04em] mb-1">
+          Evaluated Risk Factors
         </div>
-        <div>
-          {isLow && 'All biometric, forensic, optical, and reference database parameters are within verified tolerances. No tampering or watchlist matches detected.'}
-          {isMed && 'Moderate anomalies identified in forensic compression or biometric match confidence. Secondary document examination recommended.'}
-          {isHigh && 'High-severity risk indicators detected. Critical tampering anomaly, biometric mismatch, or law enforcement watchlist hit identified.'}
+
+        <div className="flex flex-col">
+          {riskFactors.map((rf, idx) => (
+            <StatusRow
+              key={idx}
+              label={rf.label}
+              status={rf.status}
+              secondaryText={rf.text}
+            />
+          ))}
         </div>
+      </div>
+
+      {/* Officer Determination Rationale Banner */}
+      <div className={`p-2.5 rounded-sm border text-xs leading-relaxed ${activeBg}`}>
+        <div className="flex items-center gap-1.5 font-semibold text-[11px] uppercase tracking-[0.03em] mb-1">
+          {isLow ? <Check className="w-3.5 h-3.5 stroke-[2.5]" /> : <AlertTriangle className="w-3.5 h-3.5 stroke-[2.5]" />}
+          <span>Decision Context</span>
+        </div>
+        <p className="text-[11.5px] text-ink">
+          {isLow &&
+            'All biometric, forensic, optical, and reference database parameters are within verified tolerances. Clear for admission.'}
+          {isMed &&
+            'Moderate anomalies flagged in forensic compression or biometric correlation. Secondary physical document inspection recommended.'}
+          {isHigh &&
+            'High-severity risk indicators detected. Critical tampering anomaly, biometric delta, or watchlist hit identified. Escalation advised.'}
+        </p>
       </div>
     </div>
   );

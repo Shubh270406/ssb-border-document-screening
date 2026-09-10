@@ -1,10 +1,5 @@
 import React, { useState } from 'react';
 import {
-  CheckCircle2,
-  AlertTriangle,
-  XCircle,
-  ChevronDown,
-  ChevronUp,
   Clock,
   ShieldCheck,
   FileText,
@@ -13,10 +8,13 @@ import {
   Database,
   Sliders,
 } from 'lucide-react';
+import PipelineStepper from './ui/PipelineStepper';
+import StatusBadge from './ui/StatusBadge';
 
 export default function VerificationPipeline({
   screeningData = {},
   timings = null,
+  className = '',
 }) {
   const [expandedStage, setExpandedStage] = useState(null);
 
@@ -24,11 +22,11 @@ export default function VerificationPipeline({
     setExpandedStage((curr) => (curr === stageKey ? null : stageKey));
   };
 
-  const ocr = screeningData.extracted_fields || {};
-  const flags = screeningData.validation_flags || [];
-  const tampering = screeningData.tampering || {};
-  const biometrics = screeningData.face_verification || {};
-  const risk = screeningData.risk_assessment || {};
+  const ocr = screeningData?.extracted_fields || {};
+  const flags = screeningData?.validation_flags || [];
+  const tampering = screeningData?.tampering || {};
+  const biometrics = screeningData?.face_verification || {};
+  const risk = screeningData?.risk_assessment || {};
 
   const elaScore = Math.round(tampering.ela_score || 0);
   const boundaryScore = Math.round(tampering.boundary_score || 0);
@@ -49,7 +47,7 @@ export default function VerificationPipeline({
   const stages = [
     {
       key: 'doc',
-      name: 'DOCUMENT INGESTION',
+      name: 'INGESTION',
       icon: FileText,
       status: 'PASS',
       statusText: 'Captured & Normalized',
@@ -61,7 +59,7 @@ export default function VerificationPipeline({
     },
     {
       key: 'ocr',
-      name: 'OCR EXTRACTION',
+      name: 'OCR ENGINE',
       icon: FileText,
       status: formatFlags.length > 0 ? 'REVIEW' : 'PASS',
       statusText: formatFlags.length > 0 ? 'Fields Extracted with Notes' : 'Fields Extracted',
@@ -74,7 +72,7 @@ export default function VerificationPipeline({
     },
     {
       key: 'validation',
-      name: 'FORMAT & CHECKSUM RULES',
+      name: 'FORMAT RULES',
       icon: ShieldCheck,
       status: formatFlags.length > 0 ? 'REVIEW' : 'PASS',
       statusText: formatFlags.length > 0 ? `${formatFlags.length} Format Warnings` : 'All Checksums Valid',
@@ -82,13 +80,13 @@ export default function VerificationPipeline({
       details: formatFlags.length > 0
         ? formatFlags.map((f) => ({ label: f.title || f.code, value: f.message }))
         : [
-            { label: 'ICAO 9303 Checksum', value: 'Valid (Doc Number, DOB, Expiry, Composite Checksums Passed)' },
+            { label: 'ICAO 9303 Checksums', value: 'Valid (Doc Number, DOB, Expiry, Composite)' },
             { label: 'Format Specification', value: 'ISO/IEC 7810 Compliant Pattern' },
           ],
     },
     {
       key: 'reference',
-      name: 'REFERENCE & WATCHLISTS',
+      name: 'WATCHLIST',
       icon: Database,
       status: watchlistFlags.length > 0 ? 'FAIL' : 'PASS',
       statusText: watchlistFlags.length > 0 ? 'WATCHLIST MATCH HIT' : 'Clear / No Record Match',
@@ -102,24 +100,24 @@ export default function VerificationPipeline({
     },
     {
       key: 'forensics',
-      name: 'FORENSIC TAMPER ANALYSIS',
+      name: 'FORENSICS',
       icon: Layers,
       status: overallTamperScore >= 50 ? 'FAIL' : overallTamperScore >= 30 ? 'REVIEW' : 'PASS',
       statusText: overallTamperScore >= 50 ? `Tamper Detected (${overallTamperScore}/100)` : `Clean Substrate (${overallTamperScore}/100)`,
       timing: timings?.forensics_time_ms ? `${timings.forensics_time_ms}ms` : timings?.tampering_seconds ? `${(timings.tampering_seconds * 1000).toFixed(0)}ms` : null,
       details: [
         { label: 'Error Level Analysis (ELA)', value: `${elaScore}/100 · ${elaScore >= 50 ? 'Compression Anomaly' : 'Uniform'}` },
-        { label: 'Boundary Edge Continuity', value: `${boundaryScore}/100 · ${boundaryScore >= 50 ? 'Edge Discontinuity Detected' : 'Smooth Natural Gradient'}` },
-        { label: 'JPEG DCT Quantization Grid', value: `${jpegScore}/100 · ${jpegScore >= 50 ? 'Double Quantization Found' : 'Uniform Single Matrix'}` },
+        { label: 'Boundary Edge Continuity', value: `${boundaryScore}/100 · ${boundaryScore >= 50 ? 'Edge Discontinuity Detected' : 'Natural Gradient'}` },
+        { label: 'JPEG DCT Quantization Grid', value: `${jpegScore}/100 · ${jpegScore >= 50 ? 'Double Quantization Found' : 'Uniform Matrix'}` },
         { label: 'EXIF Container Flags', value: tampering.exif_flags?.length > 0 ? tampering.exif_flags.join(', ') : 'Clean Camera Profile' },
       ],
     },
     {
       key: 'biometrics',
-      name: 'BIOMETRIC 1:1 MATCH',
+      name: 'BIOMETRICS',
       icon: ScanFace,
       status: faceScore != null && !isFaceMatch ? 'FAIL' : 'PASS',
-      statusText: faceScore != null ? `${faceScore}% Similarity (${isFaceMatch ? 'MATCH' : 'MISMATCH'})` : 'Biometric Analysis Done',
+      statusText: faceScore != null ? `${faceScore}% Similarity (${isFaceMatch ? 'MATCH' : 'MISMATCH'})` : 'Biometrics Completed',
       timing: timings?.biometric_time_ms ? `${timings.biometric_time_ms}ms` : timings?.biometrics_seconds ? `${(timings.biometrics_seconds * 1000).toFixed(0)}ms` : null,
       details: [
         { label: 'Similarity Score', value: `${faceScore != null ? faceScore : '—'}% (Threshold: 70.0%)` },
@@ -129,7 +127,7 @@ export default function VerificationPipeline({
     },
     {
       key: 'liveness',
-      name: 'LIVENESS VERIFICATION',
+      name: 'LIVENESS',
       icon: ScanFace,
       status: livenessPassed ? 'PASS' : 'REVIEW',
       statusText: livenessPassed ? 'Live Human Present' : 'Liveness Warning',
@@ -141,225 +139,85 @@ export default function VerificationPipeline({
     },
     {
       key: 'risk',
-      name: 'RISK SCORING ENGINE',
+      name: 'RISK ENGINE',
       icon: Sliders,
       status: risk.risk_level === 'HIGH' ? 'FAIL' : risk.risk_level === 'MEDIUM' ? 'REVIEW' : 'PASS',
       statusText: `Score: ${Math.round(risk.overall_risk_score || 0)} (${risk.risk_level || 'LOW'} RISK)`,
       timing: timings?.risk_seconds ? `${(timings.risk_seconds * 1000).toFixed(0)}ms` : null,
       details: [
-        { label: 'Risk Model', value: 'Multi-Signal Bayesian Weighted Scoring Engine' },
+        { label: 'Risk Model', value: 'Multi-Signal Weighted Engine' },
         { label: 'Composite Score', value: `${Math.round(risk.overall_risk_score || 0)} / 100` },
         { label: 'Determination Level', value: `${risk.risk_level || 'LOW'} RISK` },
       ],
     },
   ];
 
-  const getStatusBadge = (status) => {
-    if (status === 'PASS') {
-      return (
-        <span
-          style={{
-            fontSize: '10.5px',
-            fontWeight: 700,
-            color: '#15803d',
-            backgroundColor: '#f0fdf4',
-            border: '1px solid #bbf7d0',
-            padding: '1px 6px',
-            borderRadius: '3px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-          }}
-        >
-          <CheckCircle2 style={{ width: '11px', height: '11px' }} />
-          <span>PASS</span>
-        </span>
-      );
-    }
-    if (status === 'REVIEW') {
-      return (
-        <span
-          style={{
-            fontSize: '10.5px',
-            fontWeight: 700,
-            color: '#b45309',
-            backgroundColor: '#fffbeb',
-            border: '1px solid #fde68a',
-            padding: '1px 6px',
-            borderRadius: '3px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-          }}
-        >
-          <AlertTriangle style={{ width: '11px', height: '11px' }} />
-          <span>REVIEW</span>
-        </span>
-      );
-    }
-    return (
-      <span
-        style={{
-          fontSize: '10.5px',
-          fontWeight: 700,
-          color: '#b91c1c',
-          backgroundColor: '#fef2f2',
-          border: '1px solid #fecaca',
-          padding: '1px 6px',
-          borderRadius: '3px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '4px',
-        }}
-      >
-        <XCircle style={{ width: '11px', height: '11px' }} />
-        <span>ANOMALY</span>
-      </span>
-    );
-  };
-
   return (
-    <div
-      style={{
-        backgroundColor: 'var(--surface-white)',
-        border: '1px solid var(--border-hairline)',
-        borderRadius: '6px',
-        padding: '14px 16px',
-        fontFamily: 'var(--font-sans)',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          paddingBottom: '10px',
-          borderBottom: '1px solid var(--border-hairline)',
-          marginBottom: '10px',
-        }}
-      >
+    <div className={`bg-surface border border-border rounded p-4 flex flex-col gap-3 ${className}`}>
+      {/* Header */}
+      <div className="flex items-center justify-between pb-2 border-b border-border">
         <div>
-          <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0f172a' }}>
-            Automated Verification Pipeline Sequence
-          </div>
-          <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            Stage-by-stage confidence signals and cryptographic integrity
-          </div>
+          <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-ink">
+            Verification Pipeline Diagnostic Sequence
+          </h3>
+          <p className="text-[11px] text-ink-secondary">
+            Multi-stage cryptographic and confidence checks
+          </p>
         </div>
 
         {timings?.total_time_ms && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              fontSize: '11px',
-              color: 'var(--text-muted)',
-            }}
-          >
-            <Clock style={{ width: '12px', height: '12px' }} />
+          <div className="flex items-center gap-1.5 text-xs text-ink-secondary">
+            <Clock className="w-3.5 h-3.5 text-ink-tertiary" />
             <span>Total Latency: </span>
-            <strong className="font-mono-code tabular-nums" style={{ color: '#0f172a' }}>
+            <strong className="font-mono-code tabular-nums text-ink font-semibold">
               {timings.total_time_ms}ms
             </strong>
           </div>
         )}
       </div>
 
-      {/* Sequential Pipeline Stages List */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-        {stages.map((st, idx) => {
-          const isExpanded = expandedStage === st.key;
-          return (
-            <div
-              key={st.key}
-              style={{
-                border: '1px solid var(--border-hairline)',
-                borderRadius: '4px',
-                backgroundColor: isExpanded ? 'var(--surface-neutral)' : '#ffffff',
-                overflow: 'hidden',
-                transition: 'all 120ms ease',
-              }}
-            >
-              {/* Row Header */}
-              <div
-                onClick={() => toggleExpand(st.key)}
-                style={{
-                  padding: '7px 10px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  cursor: 'pointer',
-                  userSelect: 'none',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span
-                    className="font-mono-code"
-                    style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', width: '16px' }}
-                  >
-                    0{idx + 1}
-                  </span>
+      {/* Signature Stepper Component */}
+      <PipelineStepper
+        stages={stages}
+        onStageClick={(stage) => toggleExpand(stage.key)}
+        selectedStageKey={expandedStage}
+        className="py-1"
+      />
 
-                  <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#0f172a' }}>
-                    {st.name}
-                  </span>
-
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '6px' }}>
-                    {st.statusText}
-                  </span>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  {st.timing && (
-                    <span className="font-mono-code tabular-nums" style={{ fontSize: '10.5px', color: 'var(--text-subtle)' }}>
-                      {st.timing}
-                    </span>
-                  )}
-                  {getStatusBadge(st.status)}
-                  {isExpanded ? (
-                    <ChevronUp style={{ width: '12px', height: '12px', color: 'var(--text-muted)' }} />
-                  ) : (
-                    <ChevronDown style={{ width: '12px', height: '12px', color: 'var(--text-muted)' }} />
-                  )}
-                </div>
-              </div>
-
-              {/* Expandable Technical Details Drawer */}
-              {isExpanded && (
-                <div
-                  style={{
-                    padding: '8px 12px 10px',
-                    borderTop: '1px solid var(--border-hairline)',
-                    backgroundColor: '#ffffff',
-                    fontSize: '11px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '5px',
-                  }}
-                >
-                  {st.details.map((d, dIdx) => (
-                    <div
-                      key={dIdx}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        padding: '2px 0',
-                        borderBottom: dIdx < st.details.length - 1 ? '1px solid #f1f5f9' : 'none',
-                      }}
-                    >
-                      <span style={{ color: 'var(--text-muted)' }}>{d.label}:</span>
-                      <span style={{ fontWeight: 600, color: 'var(--text-body)', textAlign: 'right', maxWidth: '65%' }}>
-                        {d.value}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
+      {/* Expandable Technical Detail Row if a stage is selected */}
+      {expandedStage && (
+        <div className="bg-surface-alt border border-border rounded-sm p-3 text-xs flex flex-col gap-1.5 animate-in fade-in duration-100">
+          <div className="flex items-center justify-between border-b border-border pb-1.5 font-semibold text-ink">
+            <div className="flex items-center gap-2">
+              <span>{stages.find((s) => s.key === expandedStage)?.name} Details</span>
+              <StatusBadge
+                status={stages.find((s) => s.key === expandedStage)?.status}
+                size="compact"
+              />
             </div>
-          );
-        })}
-      </div>
+            <button
+              type="button"
+              onClick={() => setExpandedStage(null)}
+              className="text-[11px] text-ink-secondary hover:text-ink cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+
+          <div className="flex flex-col gap-1 mt-1">
+            {stages
+              .find((s) => s.key === expandedStage)
+              ?.details.map((d, dIdx) => (
+                <div key={dIdx} className="flex justify-between py-0.5 text-xs">
+                  <span className="text-ink-secondary">{d.label}:</span>
+                  <span className="font-mono-code font-medium text-ink text-right max-w-[70%] truncate">
+                    {d.value}
+                  </span>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

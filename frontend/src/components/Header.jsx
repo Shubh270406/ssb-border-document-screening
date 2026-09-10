@@ -4,7 +4,7 @@ import { getCheckpoints, getAuditLogs } from '../services/api';
 import TopBar from './TopBar';
 import SystemDiagnosticsModal from './SystemDiagnosticsModal';
 
-export default function Header({ user, setUser, onFlaggedCountChange }) {
+export default function Header({ user, setUser, onFlaggedCountChange, onToggleMobileNav }) {
   const navigate = useNavigate();
   const [isDiagOpen, setIsDiagOpen] = useState(false);
   const [checkpoints, setCheckpoints] = useState([]);
@@ -13,11 +13,11 @@ export default function Header({ user, setUser, onFlaggedCountChange }) {
   useEffect(() => {
     getCheckpoints()
       .then((cps) => {
-        setCheckpoints(cps);
+        setCheckpoints(cps || []);
         if (user && user.checkpoint_id) {
-          const current = cps.find((c) => c.id === user.checkpoint_id);
+          const current = (cps || []).find((c) => c.id === user.checkpoint_id);
           if (current) setSelectedCp(current);
-        } else if (cps.length > 0) {
+        } else if (cps && cps.length > 0) {
           setSelectedCp(cps[0]);
         }
       })
@@ -26,7 +26,7 @@ export default function Header({ user, setUser, onFlaggedCountChange }) {
     // Poll flagged count for reviews badge
     getAuditLogs({ limit: 50 })
       .then((logs) => {
-        const flagged = logs.filter(
+        const flagged = (logs || []).filter(
           (l) => (l.risk_level === 'HIGH' || l.risk_level === 'MEDIUM') && (!l.officer_decision || l.officer_decision === 'PENDING')
         ).length;
         if (onFlaggedCountChange) onFlaggedCountChange(flagged);
@@ -64,6 +64,7 @@ export default function Header({ user, setUser, onFlaggedCountChange }) {
         onCheckpointChange={handleCheckpointChange}
         onOpenDiagnostics={() => setIsDiagOpen(true)}
         onLogout={handleLogout}
+        onToggleMobileNav={onToggleMobileNav}
       />
 
       <SystemDiagnosticsModal
