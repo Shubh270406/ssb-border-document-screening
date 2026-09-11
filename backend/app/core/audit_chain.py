@@ -52,7 +52,7 @@ def verify_audit_chain(logs: List[Any]) -> Tuple[bool, str, int, Optional[str]]:
     """
     total = len(logs)
     if not logs:
-        return True, f"Audit chain cryptographically verified ({total}/{total} blocks intact).", total, None
+        return True, "No audit transactions have been recorded yet.", 0, None
     
     expected_prev_hash = GENESIS_HASH
     for index, log in enumerate(logs):

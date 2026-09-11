@@ -9,3 +9,4 @@ api_router.include_router(screening.router, prefix="/screening", tags=["Screenin
 api_router.include_router(audit.router, prefix="/audit", tags=["Supervisor Audit Trail"])
 api_router.include_router(reference.router, prefix="/reference", tags=["Reference Database"])
 api_router.include_router(system.router, prefix="/system", tags=["System Status & Health"])
+api_router.include_router(screening.training_router, prefix="/training", tags=["Training Scenarios"])

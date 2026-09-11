@@ -31,28 +31,28 @@ export default function AnalyticsPage() {
     loadData();
   }, [loadData]);
 
-  const total = logs.length || 1; // Avoid divide by 0
+  const total = logs.length;
   const lowRiskCount = logs.filter((l) => l.risk_level === 'LOW').length;
   const medRiskCount = logs.filter((l) => l.risk_level === 'MEDIUM').length;
   const highRiskCount = logs.filter((l) => l.risk_level === 'HIGH').length;
 
-  const lowPct = ((lowRiskCount / total) * 100).toFixed(1);
-  const medPct = ((medRiskCount / total) * 100).toFixed(1);
-  const highPct = ((highRiskCount / total) * 100).toFixed(1);
+  const lowPct = total > 0 ? ((lowRiskCount / total) * 100).toFixed(1) : '0.0';
+  const medPct = total > 0 ? ((medRiskCount / total) * 100).toFixed(1) : '0.0';
+  const highPct = total > 0 ? ((highRiskCount / total) * 100).toFixed(1) : '0.0';
 
   const approvedCount = logs.filter((l) => l.officer_decision === 'APPROVED' || l.officer_decision === 'APPROVE').length;
   const escalatedCount = logs.filter((l) => l.officer_decision === 'ESCALATED' || l.officer_decision === 'ESCALATE').length;
   const rejectedCount = logs.filter((l) => l.officer_decision === 'REJECTED' || l.officer_decision === 'REJECT').length;
 
-  const appPct = ((approvedCount / total) * 100).toFixed(1);
-  const escPct = ((escalatedCount / total) * 100).toFixed(1);
-  const rejPct = ((rejectedCount / total) * 100).toFixed(1);
+  const appPct = total > 0 ? ((approvedCount / total) * 100).toFixed(1) : '0.0';
+  const escPct = total > 0 ? ((escalatedCount / total) * 100).toFixed(1) : '0.0';
+  const rejPct = total > 0 ? ((rejectedCount / total) * 100).toFixed(1) : '0.0';
 
   // Latency calculation from real processing_time_ms
   const validTimes = logs.filter((l) => l.processing_time_ms && l.processing_time_ms > 0).map((l) => l.processing_time_ms);
   const avgProcessingTime = validTimes.length > 0
     ? (validTimes.reduce((a, b) => a + b, 0) / validTimes.length).toFixed(0)
-    : '420';
+    : '0';
 
   // Anomaly drivers
   const tamperingAnomalies = logs.filter((l) => (l.tampering_score || 0) >= 50).length;

@@ -1,5 +1,6 @@
 import os
 import time
+import json
 import uuid
 import cv2  # type: ignore
 import numpy as np
@@ -8,6 +9,7 @@ from pathlib import Path
 
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Body, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from app.core.config import UPLOAD_DIR, MAX_UPLOAD_BYTES, ALLOWED_EXTENSIONS, PIPELINE_VERSION, SAMPLE_DOCUMENTS_DIR, STATIC_DATA_DIR
 from app.core.database import get_db
@@ -109,6 +111,7 @@ async def scan_document(
     scenario_key: Optional[str] = Form(None),
     document_source: Optional[str] = Form(None),
     live_source: Optional[str] = Form(None),
+    liveness_telemetry: Optional[str] = Form(None),
     current_user: Officer = Depends(screening_officer_guard),
     db: Session = Depends(get_db)
 ):
@@ -311,7 +314,13 @@ async def scan_document(
             )
 
         live_face_crop = face_service.crop_face(live_np)
-        liveness_passed, liveness_msg, liveness_steps = liveness_service.verify_liveness(live_np)
+        challenge_state = None
+        if liveness_telemetry:
+            try:
+                challenge_state = json.loads(liveness_telemetry)
+            except Exception:
+                challenge_state = None
+        liveness_passed, liveness_msg, liveness_steps = liveness_service.verify_liveness(live_np, challenge_state=challenge_state)
 
         # 1:1 cross-match ONLY if both document and traveler face exist
         if doc_face_crop is not None and live_face_crop is not None:
@@ -825,4 +834,195 @@ def get_screening_detail(
             )
 
     return log_entry
+
+
+# ==============================================================================
+# CALIBRATED DEMONSTRATION & TRAINING SCENARIOS (§24 Institutional Benchmarks)
+# Authoritative backend source of truth for synthetic training fixtures
+# ==============================================================================
+
+CALIBRATED_SCENARIOS: List[Dict[str, Any]] = [
+    {
+        "key": "sc1",
+        "aliases": ["genuine_passport", "scenario_1", "scenario_1_genuine_passport"],
+        "label": "Genuine Passport",
+        "description": "ICAO 9303 compliant Republic of India passport; matching traveler facial biometric; clean watchlist lookup.",
+        "expected_risk": "Low Risk (Clear)",
+        "expected_risk_level": "LOW",
+        "document_file": "sample_passport_genuine.jpg",
+        "live_photo_file": "sample_traveler_match.jpg",
+        "document_type": "PASSPORT",
+        "is_synthetic": True,
+        "benchmark_mode": "SYNTHETIC_CALIBRATED_TEST",
+    },
+    {
+        "key": "sc2",
+        "aliases": ["tampered_passport", "tampered_photo", "scenario_2", "scenario_2_tampered_passport"],
+        "label": "Tampered Photo",
+        "description": "Digital photo-substitution anomaly; Error Level Analysis (ELA) variance across photo boundary.",
+        "expected_risk": "High Risk (ELA Anomaly)",
+        "expected_risk_level": "HIGH",
+        "document_file": "sample_passport_tampered.jpg",
+        "live_photo_file": "sample_traveler_match.jpg",
+        "document_type": "PASSPORT",
+        "is_synthetic": True,
+        "benchmark_mode": "SYNTHETIC_CALIBRATED_TEST",
+    },
+    {
+        "key": "sc3",
+        "aliases": ["face_mismatch", "biometric_delta", "scenario_3", "scenario_3_face_mismatch"],
+        "label": "Face Mismatch",
+        "description": "Valid passport presented by non-matching impostor; facial similarity below threshold (triggers FACE_MISMATCH flag).",
+        "expected_risk": "High Risk (Biometric Delta)",
+        "expected_risk_level": "HIGH",
+        "document_file": "sample_passport_genuine.jpg",
+        "live_photo_file": "sample_traveler_mismatch.jpg",
+        "document_type": "PASSPORT",
+        "is_synthetic": True,
+        "benchmark_mode": "SYNTHETIC_CALIBRATED_TEST",
+    },
+    {
+        "key": "sc4",
+        "aliases": ["blacklisted_passport", "blacklisted_record", "watchlist_hit", "scenario_4", "scenario_4_blacklisted_document", "scenario_4_blacklisted_passport"],
+        "label": "Blacklisted Record",
+        "description": "Document #Z9982341 flagged in local MHA Lookout Circular reference database.",
+        "expected_risk": "High Risk (Watchlist Hit)",
+        "expected_risk_level": "HIGH",
+        "document_file": "sample_passport_blacklisted.jpg",
+        "live_photo_file": "sample_traveler_match.jpg",
+        "document_type": "PASSPORT",
+        "is_synthetic": True,
+        "benchmark_mode": "SYNTHETIC_CALIBRATED_TEST",
+    },
+    {
+        "key": "sc5",
+        "aliases": ["tampered_aadhaar", "format_anomaly", "scenario_5", "scenario_5_tampered_aadhaar"],
+        "label": "Tampered Aadhaar",
+        "description": "Tampered 12-digit Aadhaar card failing UIDAI Dihedral D5 Verhoeff checksum algorithm.",
+        "expected_risk": "High Risk (Format Anomaly)",
+        "expected_risk_level": "HIGH",
+        "document_file": "sample_aadhaar_tampered.jpg",
+        "live_photo_file": "sample_traveler_match.jpg",
+        "document_type": "AADHAAR",
+        "is_synthetic": True,
+        "benchmark_mode": "SYNTHETIC_CALIBRATED_TEST",
+    },
+]
+
+def _find_scenario(key_or_alias: str) -> Optional[Dict[str, Any]]:
+    clean = key_or_alias.strip().lower()
+    for sc in CALIBRATED_SCENARIOS:
+        if sc["key"].lower() == clean:
+            return sc
+        if any(a.lower() == clean for a in sc.get("aliases", [])):
+            return sc
+    return None
+
+def _get_sample_file_path(filename: str) -> Path:
+    allowed = {
+        "sample_passport_genuine.jpg",
+        "sample_passport_tampered.jpg",
+        "sample_passport_blacklisted.jpg",
+        "sample_passport_photoswap.jpg",
+        "sample_passport_textaltered.jpg",
+        "sample_aadhaar_genuine.jpg",
+        "sample_aadhaar_tampered.jpg",
+        "sample_traveler_match.jpg",
+        "sample_traveler_mismatch.jpg"
+    }
+    clean_name = Path(filename).name
+    if clean_name not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Sample file '{clean_name}' not recognized in calibrated scenario inventory."
+        )
+    for base in [SAMPLE_DOCUMENTS_DIR, STATIC_DATA_DIR / "sample_documents"]:
+        cand = base / clean_name
+        if cand.exists() and cand.is_file():
+            return cand
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Sample file '{clean_name}' is not currently mounted on host storage."
+    )
+
+
+@router.get("/scenarios")
+def list_calibrated_scenarios(
+    current_user: Officer = Depends(screening_officer_guard)
+):
+    """
+    Returns authoritative list of 5 calibrated synthetic benchmark scenarios.
+    Clearly marked as synthetic fixtures for training, algorithm calibration, and evaluation.
+    Requires OFFICER, SUPERVISOR, or ADMIN role.
+    """
+    return [
+        {
+            "key": sc["key"],
+            "aliases": sc["aliases"],
+            "label": sc["label"],
+            "description": sc["description"],
+            "expected_risk": sc["expected_risk"],
+            "expected_risk_level": sc["expected_risk_level"],
+            "document_file": sc["document_file"],
+            "live_photo_file": sc["live_photo_file"],
+            "document_type": sc["document_type"],
+            "is_synthetic": True,
+            "benchmark_mode": "SYNTHETIC_CALIBRATED_TEST",
+            "document_sample_url": f"/api/v1/screening/scenarios/{sc['key']}/sample/document",
+            "live_sample_url": f"/api/v1/screening/scenarios/{sc['key']}/sample/live",
+        }
+        for sc in CALIBRATED_SCENARIOS
+    ]
+
+
+@router.get("/scenarios/{scenario_key}/sample/{sample_type}")
+def get_scenario_sample_file(
+    scenario_key: str,
+    sample_type: str,
+    current_user: Officer = Depends(screening_officer_guard)
+):
+    """
+    Cryptographically and role-guarded endpoint for retrieving calibrated synthetic scenario sample files.
+    sample_type: 'document' | 'live' | 'live_photo'
+    """
+    sc = _find_scenario(scenario_key)
+    if not sc:
+        raise HTTPException(status_code=404, detail=f"Scenario '{scenario_key}' not found.")
+    
+    st_clean = sample_type.lower().strip()
+    if st_clean in ["document", "doc"]:
+        fname = sc["document_file"]
+    elif st_clean in ["live", "live_photo", "livephoto"]:
+        fname = sc["live_photo_file"]
+    else:
+        raise HTTPException(status_code=400, detail="Invalid sample_type. Must be 'document' or 'live'.")
+    
+    fpath = _get_sample_file_path(fname)
+    return FileResponse(
+        path=str(fpath),
+        media_type="image/jpeg",
+        filename=fname,
+        headers={"Cache-Control": "private, max-age=3600"}
+    )
+
+
+# Dedicated Training alias router for compatibility with training terminology
+training_router = APIRouter()
+
+@training_router.get("/scenarios")
+def list_training_scenarios_alias(
+    current_user: Officer = Depends(screening_officer_guard)
+):
+    """Alias for /screening/scenarios under /training/scenarios."""
+    return list_calibrated_scenarios(current_user=current_user)
+
+@training_router.get("/scenarios/{scenario_key}/sample/{sample_type}")
+def get_training_scenario_sample_alias(
+    scenario_key: str,
+    sample_type: str,
+    current_user: Officer = Depends(screening_officer_guard)
+):
+    """Alias for /screening/scenarios/{scenario_key}/sample/{sample_type} under /training."""
+    return get_scenario_sample_file(scenario_key=scenario_key, sample_type=sample_type, current_user=current_user)
+
 

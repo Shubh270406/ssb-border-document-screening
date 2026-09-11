@@ -51,8 +51,17 @@ api.interceptors.request.use(
   (config) => {
     try {
       const token = localStorage.getItem('ssb_token');
-      if (token && !config.headers.Authorization) {
-        config.headers.Authorization = `Bearer ${token}`;
+      if (token) {
+        if (config.headers && typeof config.headers.set === 'function') {
+          if (!config.headers.has('Authorization')) {
+            config.headers.set('Authorization', `Bearer ${token}`);
+          }
+        } else {
+          config.headers = config.headers || {};
+          if (!config.headers.Authorization && !config.headers.authorization) {
+            config.headers.Authorization = `Bearer ${token}`;
+          }
+        }
       }
     } catch {
       // Graceful fallback if localStorage is disabled
@@ -67,12 +76,22 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
-      try {
-        localStorage.removeItem('ssb_token');
-        localStorage.removeItem('ssb_officer');
-      } catch {}
-      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-        window.location.href = '/login';
+      const reqUrl = error.config?.url || '';
+      const isLoginRequest = reqUrl.includes('/auth/login');
+
+      if (!isLoginRequest) {
+        try {
+          localStorage.removeItem('ssb_token');
+          localStorage.removeItem('ssb_officer');
+        } catch {}
+        if (typeof window !== 'undefined') {
+          const currentPath = window.location.pathname;
+          if (currentPath.startsWith('/admin') && !currentPath.startsWith('/admin/login')) {
+            window.location.href = '/admin/login';
+          } else if (!currentPath.startsWith('/login') && !currentPath.startsWith('/admin/login')) {
+            window.location.href = '/login';
+          }
+        }
       }
     }
     return Promise.reject(error);
@@ -167,6 +186,18 @@ export const recordDecision = async (screeningId, decision, notes) => {
 
 export const submitDecision = recordDecision;
 
+export const getCalibratedScenarios = async () => {
+  const response = await api.get('/screening/scenarios');
+  return response.data;
+};
+
+export const getScenarioSampleBlob = async (scenarioKey, sampleType) => {
+  const response = await api.get(`/screening/scenarios/${encodeURIComponent(scenarioKey)}/sample/${encodeURIComponent(sampleType)}`, {
+    responseType: 'blob',
+  });
+  return response.data;
+};
+
 export const scanDocument = async (formData) => {
   const response = await api.post('/screening/scan', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
@@ -231,3 +262,17 @@ export const createCheckpoint = async (payload) => {
   return response.data;
 };
 
+export const updateOfficer = async (officerId, payload) => {
+  const response = await api.patch(`/officers/${officerId}`, payload);
+  return response.data;
+};
+
+export const getSecurityEvents = async (params = {}) => {
+  const response = await api.get('/auth/security-events', { params });
+  return response.data;
+};
+
+export const getReferenceDocuments = async (params = {}) => {
+  const response = await api.get('/reference/documents', { params });
+  return response.data;
+};

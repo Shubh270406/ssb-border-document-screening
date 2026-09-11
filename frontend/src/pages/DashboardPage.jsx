@@ -52,7 +52,7 @@ export default function DashboardPage({ user }) {
   ).length;
   const clearedRate = totalCount > 0
     ? (((totalCount - flaggedCount) / totalCount) * 100).toFixed(1)
-    : '95.2';
+    : '0.0';
 
   const maskDocNumber = (num, type) => {
     if (!num || num === 'NOT_DETECTED') return '—';

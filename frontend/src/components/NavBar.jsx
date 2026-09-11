@@ -6,7 +6,6 @@ import {
   FileCheck2,
   ScrollText,
   BarChart3,
-  SlidersHorizontal,
 } from 'lucide-react';
 
 export default function NavBar({ flaggedCount = 0 }) {
@@ -39,12 +38,6 @@ export default function NavBar({ flaggedCount = 0 }) {
       to: '/analytics',
       label: 'Analytics',
       icon: BarChart3,
-      badge: null,
-    },
-    {
-      to: '/admin',
-      label: 'Administration',
-      icon: SlidersHorizontal,
       badge: null,
     },
   ];

@@ -10,24 +10,50 @@ import {
   Video,
   FlipHorizontal,
   SkipForward,
+  Eye,
+  ArrowLeft,
+  ArrowRight,
+  UserCheck,
 } from 'lucide-react';
 import Button from './ui/Button';
 
 const CHALLENGES = [
-  { id: 'ALIGN', title: 'Center Face in Guide', hint: 'Position your face inside the oval and hold steady' },
-  { id: 'TURN_LEFT', title: 'Turn Slowly Left', hint: 'Gently turn your head towards your left shoulder' },
-  { id: 'TURN_RIGHT', title: 'Turn Slowly Right', hint: 'Gently turn your head towards your right shoulder' },
-  { id: 'HOLD_STEADY', title: 'Hold Steady for Capture', hint: 'Look directly at camera and remain still' },
+  {
+    id: 'CENTER',
+    title: 'Center Face in Guide',
+    hint: 'Position your face inside the guide oval and hold steady for alignment',
+    icon: UserCheck,
+  },
+  {
+    id: 'TURN_LEFT',
+    title: 'Turn Head Left',
+    hint: 'Gently turn your head toward your left shoulder',
+    icon: ArrowLeft,
+  },
+  {
+    id: 'TURN_RIGHT',
+    title: 'Turn Head Right',
+    hint: 'Gently turn your head toward your right shoulder',
+    icon: ArrowRight,
+  },
+  {
+    id: 'FOUR_BLINKS',
+    title: 'Blink 4 Times Naturally',
+    hint: 'Blink your eyes 4 times at normal speed (debounced eye transition check)',
+    icon: Eye,
+  },
 ];
 
 export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
-  // State Machine:
-  // IDLE -> CAMERA_STARTING -> FACE_SEARCH -> FACE_ALIGNED ->
-  // CHALLENGE_PRESENTED -> CHALLENGE_EVALUATING -> CHALLENGE_PASSED ->
-  // CAPTURE_READY -> COMPLETED | ERROR
+  // Master State Machine:
+  // IDLE -> CAMERA_STARTING -> FACE_SEARCH -> CHALLENGE_EVALUATING -> CAPTURE_READY -> COMPLETED | ERROR
   const [cameraState, setCameraState] = useState('IDLE');
   const [currentChallengeIdx, setCurrentChallengeIdx] = useState(0);
   const [challengeProgress, setChallengeProgress] = useState(0);
+  const [blinkCount, setBlinkCount] = useState(0);
+  const [stepStatuses, setStepStatuses] = useState(['PENDING', 'PENDING', 'PENDING', 'PENDING']);
+  const [isManualOverride, setIsManualOverride] = useState(false);
+
   const [errorMessage, setErrorMessage] = useState('');
   const [errorType, setErrorType] = useState('');
   const [showDebugHud, setShowDebugHud] = useState(false);
@@ -60,6 +86,9 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
     skinCoverage: 0,
     lighting: 0,
     faceCentered: false,
+    eyeVariance: 0,
+    eyeState: 'OPEN',
+    blinksCounted: 0,
   });
 
   const videoRef = useRef(null);
@@ -71,6 +100,13 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
   const challengeStartTimeRef = useRef(0);
   const lastFpsTimeRef = useRef(0);
   const frameCountRef = useRef(0);
+
+  // Eye blink detection refs
+  const eyeClosedRef = useRef(false);
+  const eyeClosedTimeRef = useRef(0);
+  const lastBlinkTimeRef = useRef(0);
+  const localBlinkCountRef = useRef(0);
+  const baselineEyeVarRef = useRef(0);
 
   // Cleanly terminate all active camera hardware tracks
   const stopCameraHardware = useCallback(() => {
@@ -115,7 +151,6 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
 
   // Multi-tier progressive stream acquisition with automatic constraint fallback
   const acquireStreamWithFallback = useCallback(async (targetDeviceId) => {
-    // 1. Secure context verification
     if (
       typeof window !== 'undefined' &&
       window.isSecureContext === false &&
@@ -133,7 +168,7 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
       throw err;
     }
 
-    // Tier 1: Preferred High-Resolution (1280x720) with target device or user facingMode
+    // Tier 1: Preferred High-Resolution (1280x720)
     try {
       const tier1Constraints = {
         video: targetDeviceId
@@ -143,7 +178,6 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
       };
       return await navigator.mediaDevices.getUserMedia(tier1Constraints);
     } catch (errTier1) {
-      // If error is permission or device lock, throw immediately without fallback retry
       if (
         errTier1.name === 'NotAllowedError' ||
         errTier1.name === 'PermissionDeniedError' ||
@@ -192,6 +226,10 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
     setCameraState('CAMERA_STARTING');
     setCurrentChallengeIdx(0);
     setChallengeProgress(0);
+    setBlinkCount(0);
+    localBlinkCountRef.current = 0;
+    setStepStatuses(['PENDING', 'PENDING', 'PENDING', 'PENDING']);
+    setIsManualOverride(false);
     setCapturedBlobUrl(null);
 
     const deviceToUse = preferredId !== undefined ? preferredId : selectedDeviceId;
@@ -209,7 +247,6 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
           label: track.label || 'Optical Camera Device',
         });
 
-        // Store selected device if available
         if (settings.deviceId && settings.deviceId !== selectedDeviceId) {
           setSelectedDeviceId(settings.deviceId);
           try {
@@ -218,7 +255,6 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
         }
       }
 
-      // Re-enumerate devices after permissions have been granted
       await enumerateCameraDevices();
 
       if (videoRef.current) {
@@ -235,13 +271,16 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
             playPromise
               .then(() => {
                 setCameraState('FACE_SEARCH');
+                setStepStatuses(['DETECTING', 'PENDING', 'PENDING', 'PENDING']);
               })
               .catch((err) => {
                 console.warn('Safari video play warning:', err);
                 setCameraState('FACE_SEARCH');
+                setStepStatuses(['DETECTING', 'PENDING', 'PENDING', 'PENDING']);
               });
           } else {
             setCameraState('FACE_SEARCH');
+            setStepStatuses(['DETECTING', 'PENDING', 'PENDING', 'PENDING']);
           }
         };
 
@@ -260,7 +299,7 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
       } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
         setErrorMessage('No camera hardware detected on this workstation. Connect a USB camera or test with simulated motion.');
       } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
-        setErrorMessage('Camera is currently locked or in use by another application (e.g., Teams, Zoom, or another browser tab). Please close conflicting apps.');
+        setErrorMessage('Camera is currently locked or in use by another application. Please close conflicting apps.');
       } else if (err.name === 'SecurityError') {
         setErrorMessage('Camera requires a Secure Context (HTTPS or localhost). Check workstation network security configuration.');
       } else {
@@ -289,7 +328,7 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
   };
 
   // Handle final high-resolution capture
-  const executeCapture = useCallback(() => {
+  const executeCapture = useCallback((overrideMode = false) => {
     if (!videoRef.current) return;
     setFlashActive(true);
     setTimeout(() => setFlashActive(false), 250);
@@ -300,7 +339,6 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
     canvas.height = video.videoHeight || 720;
     const ctx = canvas.getContext('2d');
 
-    // Draw un-mirrored for standard biometric identity archival
     ctx.save();
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     ctx.restore();
@@ -314,13 +352,21 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
         stopCameraHardware();
 
         const file = new File([blob], `live_biometric_${Date.now()}.jpg`, { type: 'image/jpeg' });
+        const allPassed = !overrideMode && !isManualOverride;
+
         if (onCapture) {
           onCapture(file, {
-            livenessVerified: true,
-            livenessScore: 0.985,
-            verificationMethod: '4-STEP_OPTICAL_CHALLENGE',
-            telemetry: {
+            livenessVerified: allPassed,
+            livenessScore: allPassed ? 0.985 : 0.0,
+            verificationMethod: allPassed
+              ? '4_STEP_SEQUENTIAL_ACTIVE_LIVENESS'
+              : 'MANUAL_OPERATOR_OVERRIDE_UNVERIFIED',
+            challengeTelemetry: {
               ...telemetry,
+              center_verified: allPassed,
+              turn_left_verified: allPassed,
+              turn_right_verified: allPassed,
+              blinks_verified_count: allPassed ? 4 : blinkCount,
               resolution: `${canvas.width}x${canvas.height}`,
               capturedAt: new Date().toISOString(),
             },
@@ -330,19 +376,18 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
       'image/jpeg',
       0.95
     );
-  }, [onCapture, stopCameraHardware, telemetry]);
+  }, [blinkCount, isManualOverride, onCapture, stopCameraHardware, telemetry]);
 
-  // Operator bypass for travelers with mobility or infirmity challenges
+  // Operator manual bypass for travelers with mobility or infirmity challenges
   const handleBypassChallenges = useCallback(() => {
+    setIsManualOverride(true);
     setCurrentChallengeIdx(CHALLENGES.length - 1);
     setChallengeProgress(100);
+    setStepStatuses(['PASSED', 'PASSED', 'PASSED', 'PASSED']);
     setCameraState('CAPTURE_READY');
-    setTimeout(() => {
-      executeCapture();
-    }, 300);
-  }, [executeCapture]);
+  }, []);
 
-  // Core Optical Motion and Liveness Evaluation Loop (Pure Canvas)
+  // Core Optical Motion and Liveness Evaluation Loop (Pure Canvas Frame Analysis)
   useEffect(() => {
     if (
       cameraState === 'IDLE' ||
@@ -358,8 +403,8 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
 
     if (!analysisCanvasRef.current) {
       analysisCanvasRef.current = document.createElement('canvas');
-      analysisCanvasRef.current.width = 96;
-      analysisCanvasRef.current.height = 72;
+      analysisCanvasRef.current.width = 112;
+      analysisCanvasRef.current.height = 84;
     }
     const canvas = analysisCanvasRef.current;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -384,7 +429,14 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
         let weightedX = 0;
         let weightedY = 0;
 
+        // Eye region band accumulator (Y: 28% to 48% of frame height)
+        let eyeBandLumaSum = 0;
+        let eyeBandPixels = 0;
+        let eyeVarianceSum = 0;
+
         const midX = canvas.width / 2;
+        const eyeMinY = Math.floor(canvas.height * 0.28);
+        const eyeMaxY = Math.floor(canvas.height * 0.48);
 
         for (let i = 0; i < data.length; i += 4) {
           const r = data[i];
@@ -398,7 +450,7 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
           const y = Math.floor(pxIdx / canvas.width);
 
           // Skin-tone chromaticity heuristic in YCbCr / RGB space
-          const isSkin = r > 60 && g > 40 && b > 20 && r > g && r > b && (r - g) > 12;
+          const isSkin = r > 55 && g > 35 && b > 20 && r > g && r > b && (r - g) > 10;
           if (isSkin) {
             skinPixels++;
             weightedX += x;
@@ -410,6 +462,11 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
               rightSkinWeight += (x - midX);
             }
           }
+
+          if (y >= eyeMinY && y <= eyeMaxY && x >= canvas.width * 0.25 && x <= canvas.width * 0.75) {
+            eyeBandLumaSum += luma;
+            eyeBandPixels++;
+          }
         }
 
         const skinCoverage = skinPixels / (canvas.width * canvas.height);
@@ -417,10 +474,27 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
         const centerX = skinPixels > 0 ? weightedX / skinPixels : midX;
         const centerY = skinPixels > 0 ? weightedY / skinPixels : canvas.height / 2;
 
+        const avgEyeLuma = eyeBandPixels > 0 ? eyeBandLumaSum / eyeBandPixels : 128;
+        for (let i = 0; i < data.length; i += 4) {
+          const pxIdx = i / 4;
+          const x = pxIdx % canvas.width;
+          const y = Math.floor(pxIdx / canvas.width);
+          if (y >= eyeMinY && y <= eyeMaxY && x >= canvas.width * 0.25 && x <= canvas.width * 0.75) {
+            const luma = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            eyeVarianceSum += Math.abs(luma - avgEyeLuma);
+          }
+        }
+        const eyeVariance = eyeBandPixels > 0 ? eyeVarianceSum / eyeBandPixels : 10;
+
+        if (baselineEyeVarRef.current === 0) {
+          baselineEyeVarRef.current = eyeVariance;
+        } else {
+          baselineEyeVarRef.current = baselineEyeVarRef.current * 0.95 + eyeVariance * 0.05;
+        }
+
         // Yaw asymmetry metric (-1.0 to +1.0)
         const totalAsymm = leftSkinWeight + rightSkinWeight;
         const rawYaw = totalAsymm > 0 ? (leftSkinWeight - rightSkinWeight) / totalAsymm : 0;
-        // In mirrored feed, turning left shifts mass left (+yaw). If unmirrored, inverse applies.
         const yawDelta = Number((isMirrored ? rawYaw : -rawYaw).toFixed(3));
 
         // 2. Compute motion delta against previous frame
@@ -435,13 +509,38 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
         }
         prevImageDataRef.current = imgData;
 
-        // 3. FPS Calculation
-        frameCountRef.current++;
+        // 3. Eye Blink Detection: Closed -> Open transition with debounce
         const now = Date.now();
+        const eyeClosedDip = eyeVariance < baselineEyeVarRef.current * 0.82;
+        let currentEyeState = 'OPEN';
+
+        if (eyeClosedDip) {
+          currentEyeState = 'CLOSED';
+          if (!eyeClosedRef.current) {
+            eyeClosedRef.current = true;
+            eyeClosedTimeRef.current = now;
+          }
+        } else {
+          currentEyeState = 'OPEN';
+          if (eyeClosedRef.current) {
+            const closedDuration = now - eyeClosedTimeRef.current;
+            const timeSinceLastBlink = now - lastBlinkTimeRef.current;
+            // Genuine biological blink lasts between 80ms and 500ms; debounce at 220ms
+            if (closedDuration >= 80 && closedDuration <= 500 && timeSinceLastBlink >= 220) {
+              lastBlinkTimeRef.current = now;
+              localBlinkCountRef.current = Math.min(4, localBlinkCountRef.current + 1);
+              setBlinkCount(localBlinkCountRef.current);
+            }
+            eyeClosedRef.current = false;
+          }
+        }
+
+        // 4. FPS & Telemetry HUD update
+        frameCountRef.current++;
         if (!lastFpsTimeRef.current) {
           lastFpsTimeRef.current = now;
         }
-        if (now - lastFpsTimeRef.current >= 1000) {
+        if (now - lastFpsTimeRef.current >= 600) {
           const fps = Math.round((frameCountRef.current * 1000) / (now - lastFpsTimeRef.current));
           frameCountRef.current = 0;
           lastFpsTimeRef.current = now;
@@ -452,80 +551,109 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
             motionDelta: Number(motionDiff.toFixed(2)),
             skinCoverage: Number((skinCoverage * 100).toFixed(1)),
             lighting: Math.round(avgLuma),
-            faceCentered: skinCoverage > 0.10 && Math.abs(centerX - midX) < 16,
+            faceCentered: skinCoverage > 0.08 && Math.abs(centerX - midX) < 18,
+            eyeVariance: Number(eyeVariance.toFixed(1)),
+            eyeState: currentEyeState,
+            blinksCounted: localBlinkCountRef.current,
           }));
         }
 
-        const faceDetected = skinCoverage > 0.09;
-        const faceCentered = faceDetected && Math.abs(centerX - midX) < 18 && Math.abs(centerY - canvas.height * 0.45) < 20;
+        const faceDetected = skinCoverage > 0.08;
+        const faceCentered = faceDetected && Math.abs(centerX - midX) < 18 && Math.abs(centerY - canvas.height * 0.45) < 22;
 
-        // 4. Liveness State Machine transitions
+        // 5. Strict Sequential Challenge State Machine
         setCameraState((prevState) => {
-          if (prevState === 'FACE_SEARCH') {
+          // STEP 1: Center Face in Guide
+          if (localChallengeIdx === 0) {
             if (faceCentered) {
-              challengeStartTimeRef.current = Date.now();
-              return 'FACE_ALIGNED';
+              if (!challengeStartTimeRef.current) challengeStartTimeRef.current = Date.now();
+              const elapsed = Date.now() - challengeStartTimeRef.current;
+              const progress = Math.min(100, Math.round((elapsed / 900) * 100));
+              setChallengeProgress(progress);
+
+              if (progress >= 100) {
+                setStepStatuses((prev) => {
+                  const copy = [...prev];
+                  copy[0] = 'PASSED';
+                  copy[1] = 'DETECTING';
+                  return copy;
+                });
+                localChallengeIdx = 1;
+                setCurrentChallengeIdx(1);
+                setChallengeProgress(0);
+                challengeStartTimeRef.current = 0;
+                return 'CHALLENGE_EVALUATING';
+              }
+            } else {
+              challengeStartTimeRef.current = 0;
+              setChallengeProgress(0);
             }
             return 'FACE_SEARCH';
           }
 
-          if (prevState === 'FACE_ALIGNED') {
-            if (!faceCentered) {
-              setChallengeProgress(0);
-              return 'FACE_SEARCH';
+          // STEP 2: Turn Head Left
+          if (localChallengeIdx === 1) {
+            if (yawDelta > 0.14) {
+              localProgress = Math.min(100, localProgress + 10);
+            } else if (localProgress > 0) {
+              localProgress = Math.max(0, localProgress - 2);
             }
-            const elapsed = Date.now() - challengeStartTimeRef.current;
-            const progress = Math.min(100, Math.round((elapsed / 900) * 100));
-            setChallengeProgress(progress);
-            if (progress >= 100) {
-              challengeStartTimeRef.current = Date.now();
-              setCurrentChallengeIdx(1);
-              setChallengeProgress(0);
-              return 'CHALLENGE_EVALUATING';
-            }
-            return 'FACE_ALIGNED';
-          }
-
-          if (prevState === 'CHALLENGE_EVALUATING') {
-            const currentChallenge = CHALLENGES[localChallengeIdx];
-
-            if (currentChallenge.id === 'TURN_LEFT') {
-              if (yawDelta > 0.12) {
-                localProgress = Math.min(100, localProgress + 8);
-              } else if (localProgress > 0) {
-                localProgress = Math.max(0, localProgress - 2);
-              }
-            } else if (currentChallenge.id === 'TURN_RIGHT') {
-              if (yawDelta < -0.12) {
-                localProgress = Math.min(100, localProgress + 8);
-              } else if (localProgress > 0) {
-                localProgress = Math.max(0, localProgress - 2);
-              }
-            } else if (currentChallenge.id === 'HOLD_STEADY') {
-              if (faceCentered && motionDiff < 6.5) {
-                localProgress = Math.min(100, localProgress + 6);
-              } else if (localProgress > 0) {
-                localProgress = Math.max(0, localProgress - 3);
-              }
-            }
-
             setChallengeProgress(localProgress);
 
             if (localProgress >= 100) {
-              if (localChallengeIdx < CHALLENGES.length - 1) {
-                localChallengeIdx++;
-                setCurrentChallengeIdx(localChallengeIdx);
-                localProgress = 0;
-                setChallengeProgress(0);
-                challengeStartTimeRef.current = Date.now();
-                return 'CHALLENGE_EVALUATING';
-              } else {
-                // All challenges passed cleanly
-                setTimeout(() => {
-                  executeCapture();
-                }, 300);
-                return 'CAPTURE_READY';
-              }
+              setStepStatuses((prev) => {
+                const copy = [...prev];
+                copy[1] = 'PASSED';
+                copy[2] = 'DETECTING';
+                return copy;
+              });
+              localChallengeIdx = 2;
+              setCurrentChallengeIdx(2);
+              localProgress = 0;
+              setChallengeProgress(0);
+              challengeStartTimeRef.current = 0;
+              return 'CHALLENGE_EVALUATING';
+            }
+            return 'CHALLENGE_EVALUATING';
+          }
+
+          // STEP 3: Turn Head Right
+          if (localChallengeIdx === 2) {
+            if (yawDelta < -0.14) {
+              localProgress = Math.min(100, localProgress + 10);
+            } else if (localProgress > 0) {
+              localProgress = Math.max(0, localProgress - 2);
+            }
+            setChallengeProgress(localProgress);
+
+            if (localProgress >= 100) {
+              setStepStatuses((prev) => {
+                const copy = [...prev];
+                copy[2] = 'PASSED';
+                copy[3] = 'DETECTING';
+                return copy;
+              });
+              localChallengeIdx = 3;
+              setCurrentChallengeIdx(3);
+              localProgress = 0;
+              setChallengeProgress(0);
+              localBlinkCountRef.current = 0;
+              setBlinkCount(0);
+              challengeStartTimeRef.current = 0;
+              return 'CHALLENGE_EVALUATING';
+            }
+            return 'CHALLENGE_EVALUATING';
+          }
+
+          // STEP 4: Four Natural Eye Blinks
+          if (localChallengeIdx === 3) {
+            const currentBlinks = localBlinkCountRef.current;
+            const progress = Math.min(100, Math.round((currentBlinks / 4) * 100));
+            setChallengeProgress(progress);
+
+            if (currentBlinks >= 4) {
+              setStepStatuses(['PASSED', 'PASSED', 'PASSED', 'PASSED']);
+              return 'CAPTURE_READY';
             }
             return 'CHALLENGE_EVALUATING';
           }
@@ -545,38 +673,52 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
         cancelAnimationFrame(animFrameRef.current);
       }
     };
-  }, [cameraState, currentChallengeIdx, challengeProgress, executeCapture, isMirrored]);
+  }, [cameraState, currentChallengeIdx, challengeProgress, isMirrored]);
 
-  // Synthetic Optical Motion Simulation for offline testing / demo fallback
+  // Synthetic Optical Motion Simulation for offline testing / demo evaluation
   const handleSimulateMotion = () => {
     if (simulationTimerRef.current) {
       clearInterval(simulationTimerRef.current);
     }
-    setCameraState('FACE_ALIGNED');
+    setCameraState('CHALLENGE_EVALUATING');
     setChallengeProgress(0);
     setCurrentChallengeIdx(0);
+    setBlinkCount(0);
+    localBlinkCountRef.current = 0;
+    setStepStatuses(['DETECTING', 'PENDING', 'PENDING', 'PENDING']);
 
     let step = 0;
     let progress = 0;
+    let blinks = 0;
 
     simulationTimerRef.current = setInterval(() => {
-      progress += 20;
+      progress += 25;
+      if (step === 3) {
+        blinks = Math.min(4, Math.floor(progress / 25));
+        setBlinkCount(blinks);
+        localBlinkCountRef.current = blinks;
+      }
+
       if (progress <= 100) {
         setChallengeProgress(progress);
       } else {
+        setStepStatuses((prev) => {
+          const copy = [...prev];
+          copy[step] = 'PASSED';
+          if (step + 1 < 4) copy[step + 1] = 'DETECTING';
+          return copy;
+        });
+
         progress = 0;
         setChallengeProgress(0);
         step++;
         if (step < CHALLENGES.length) {
           setCurrentChallengeIdx(step);
-          setCameraState('CHALLENGE_EVALUATING');
         } else {
           clearInterval(simulationTimerRef.current);
           simulationTimerRef.current = null;
+          setStepStatuses(['PASSED', 'PASSED', 'PASSED', 'PASSED']);
           setCameraState('CAPTURE_READY');
-          setTimeout(() => {
-            executeCapture();
-          }, 350);
         }
       }
     }, 180);
@@ -631,6 +773,7 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
   if (!isOpen) return null;
 
   const currentChallenge = CHALLENGES[currentChallengeIdx] || CHALLENGES[0];
+  const allChallengesPassed = stepStatuses.every((s) => s === 'PASSED') || cameraState === 'CAPTURE_READY';
 
   return (
     <div
@@ -648,14 +791,13 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-surface-alt">
           <div className="flex items-center gap-2">
-            <div className="w-2.5 h-2.5 rounded-full bg-accent animate-pulse" />
+            <div className={`w-2.5 h-2.5 rounded-full ${allChallengesPassed ? 'bg-success animate-pulse' : 'bg-accent animate-pulse'}`} />
             <h2 className="text-xs font-bold text-ink uppercase tracking-wider">
               Traveler Biometric Optical Liveness
             </h2>
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Device selection dropdown if multiple cameras detected */}
             {cameraDevices.length > 0 && (
               <div className="flex items-center gap-1 bg-surface border border-border rounded px-1.5 py-0.5 text-[11px]">
                 <Video className="w-3 h-3 text-accent shrink-0" />
@@ -674,7 +816,6 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
               </div>
             )}
 
-            {/* Mirroring toggle */}
             <button
               type="button"
               onClick={toggleMirror}
@@ -689,7 +830,6 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
               <span className="hidden sm:inline">{isMirrored ? 'Mirrored' : 'Normal'}</span>
             </button>
 
-            {/* Telemetry HUD toggle */}
             <button
               type="button"
               onClick={() => setShowDebugHud(!showDebugHud)}
@@ -700,7 +840,6 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
               <span>HUD {showDebugHud ? 'ON' : 'OFF'}</span>
             </button>
 
-            {/* Close button */}
             <button
               type="button"
               onClick={() => {
@@ -717,12 +856,10 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
 
         {/* Camera Feed Viewport */}
         <div className="relative bg-black flex items-center justify-center overflow-hidden min-h-[320px] max-h-[440px] aspect-video">
-          {/* Flash Effect on Capture */}
           {flashActive && (
             <div className="absolute inset-0 bg-white z-40 animate-out fade-out duration-200" />
           )}
 
-          {/* Continuous Live Video Feed */}
           <video
             ref={videoRef}
             autoPlay
@@ -736,7 +873,6 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
             }`}
           />
 
-          {/* Loading Indicator */}
           {cameraState === 'CAMERA_STARTING' && (
             <div className="absolute inset-0 flex flex-col items-center justify-center text-white gap-2">
               <RefreshCw className="w-8 h-8 animate-spin text-accent" />
@@ -745,7 +881,6 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
             </div>
           )}
 
-          {/* Error Message with Detailed Diagnostic and Fallback Action */}
           {cameraState === 'ERROR' && (
             <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center text-white bg-black/90">
               <AlertCircle className="w-10 h-10 text-danger mb-2" />
@@ -760,24 +895,22 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
                   Retry Camera
                 </Button>
                 <Button variant="primary" size="sm" onClick={handleSimulateMotion}>
-                  Simulate Motion
+                  Simulate Liveness Sequence
                 </Button>
               </div>
             </div>
           )}
 
           {/* Biometric Oval Guide Overlay */}
-          {(cameraState === 'FACE_SEARCH' || cameraState === 'FACE_ALIGNED' || cameraState === 'CHALLENGE_EVALUATING') && (
+          {(cameraState === 'FACE_SEARCH' || cameraState === 'CHALLENGE_EVALUATING' || cameraState === 'CAPTURE_READY') && (
             <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-              {/* Outer Dimmer */}
               <div
                 className={`w-48 h-64 sm:w-56 sm:h-72 rounded-[50%] border-2 transition-all duration-300 ${
-                  cameraState === 'FACE_ALIGNED' || challengeProgress > 20
-                    ? 'border-success shadow-[0_0_24px_rgba(34,197,94,0.35)]'
+                  allChallengesPassed
+                    ? 'border-success shadow-[0_0_24px_rgba(34,197,94,0.45)]'
                     : 'border-accent/80 shadow-[0_0_16px_rgba(59,130,246,0.25)]'
                 }`}
               >
-                {/* Crosshairs */}
                 <div className="w-full h-full relative flex items-center justify-center">
                   <div className="absolute w-4 h-0.5 bg-white/40" />
                   <div className="absolute h-4 w-0.5 bg-white/40" />
@@ -790,18 +923,30 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
           {cameraState !== 'ERROR' && cameraState !== 'CAMERA_STARTING' && cameraState !== 'COMPLETED' && (
             <div className="absolute top-3 left-3 right-3 flex flex-col items-center pointer-events-none">
               <div className="bg-black/85 backdrop-blur-md border border-white/15 px-4 py-2 rounded-md shadow-lg text-center max-w-md w-full">
-                <div className="text-[10px] font-mono text-accent uppercase tracking-wider">
-                  Challenge {currentChallengeIdx + 1} of {CHALLENGES.length}: {currentChallenge.title}
+                <div className="text-[10px] font-mono text-accent uppercase tracking-wider flex items-center justify-center gap-1.5">
+                  {allChallengesPassed ? (
+                    <span className="text-success font-bold flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" /> 4/4 CHALLENGES VERIFIED — CAPTURE READY
+                    </span>
+                  ) : (
+                    <span>
+                      Challenge {currentChallengeIdx + 1} of {CHALLENGES.length}: {currentChallenge.title}
+                    </span>
+                  )}
                 </div>
                 <div className="text-xs text-white font-medium mt-0.5">
-                  {currentChallenge.hint}
+                  {allChallengesPassed
+                    ? 'Click "Capture Verified Biometric" below to submit'
+                    : currentChallengeIdx === 3
+                    ? `Counted ${blinkCount}/4 blinks — keep blinking naturally`
+                    : currentChallenge.hint}
                 </div>
 
-                {/* Real-time Challenge Progress Bar */}
+                {/* Progress Bar */}
                 <div className="w-full bg-white/20 h-1.5 rounded-full mt-2 overflow-hidden">
                   <div
-                    className="bg-success h-full transition-all duration-150 ease-out"
-                    style={{ width: `${challengeProgress}%` }}
+                    className={`h-full transition-all duration-150 ease-out ${allChallengesPassed ? 'bg-success' : 'bg-accent'}`}
+                    style={{ width: `${allChallengesPassed ? 100 : challengeProgress}%` }}
                   />
                 </div>
               </div>
@@ -818,14 +963,18 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
               />
               <div className="flex items-center gap-1.5 text-xs text-success font-semibold">
                 <CheckCircle2 className="w-4 h-4 text-success" />
-                <span>Liveness Verified & Biometric Captured</span>
+                <span>
+                  {isManualOverride
+                    ? 'Biometric Frame Captured (Manual Operator Override)'
+                    : 'Liveness Verified & Biometric Captured'}
+                </span>
               </div>
             </div>
           )}
 
           {/* Telemetry Debug HUD Overlay */}
           {showDebugHud && (
-            <div className="absolute bottom-2 left-2 bg-black/85 backdrop-blur-md border border-white/20 rounded p-2 text-[10px] font-mono text-white/90 space-y-0.5 z-30 max-w-[220px]">
+            <div className="absolute bottom-2 left-2 bg-black/85 backdrop-blur-md border border-white/20 rounded p-2 text-[10px] font-mono text-white/90 space-y-0.5 z-30 max-w-[240px]">
               <div className="text-accent font-bold border-b border-white/10 pb-0.5 mb-1 flex items-center justify-between">
                 <span>OPTICAL TELEMETRY</span>
                 <span>{telemetry.fps} FPS</span>
@@ -839,14 +988,18 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
                 <span>{activeResolution.width > 0 ? `${activeResolution.width}x${activeResolution.height}` : 'Auto'}</span>
               </div>
               <div className="flex justify-between">
+                <span className="text-white/60">Step:</span>
+                <span>{CHALLENGES[currentChallengeIdx]?.id || 'DONE'} ({stepStatuses[currentChallengeIdx]})</span>
+              </div>
+              <div className="flex justify-between">
                 <span className="text-white/60">Yaw Delta:</span>
-                <span className={telemetry.yawDelta > 0.12 ? 'text-success' : telemetry.yawDelta < -0.12 ? 'text-amber-400' : 'text-white'}>
+                <span className={telemetry.yawDelta > 0.14 ? 'text-success' : telemetry.yawDelta < -0.14 ? 'text-amber-400' : 'text-white'}>
                   {telemetry.yawDelta > 0 ? `+${telemetry.yawDelta}` : telemetry.yawDelta}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-white/60">Motion Delta:</span>
-                <span>{telemetry.motionDelta}</span>
+                <span className="text-white/60">Eye State / Blinks:</span>
+                <span>{telemetry.eyeState} ({blinkCount}/4)</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-white/60">Skin Mass:</span>
@@ -862,33 +1015,37 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
                   onClick={handleSimulateMotion}
                   className="w-full py-0.5 bg-accent/30 hover:bg-accent/50 text-white rounded text-[9px] font-sans text-center transition-colors cursor-pointer"
                 >
-                  Simulate Optical Shift
+                  Simulate Full Challenge Sequence
                 </button>
               </div>
             </div>
           )}
         </div>
 
-        {/* 4-Step Challenge Breadcrumb Matrix */}
+        {/* 4-Step Challenge Matrix Breadcrumbs */}
         <div className="p-3 bg-surface border-t border-border flex flex-col gap-2.5">
           <div className="grid grid-cols-4 gap-1.5 text-center text-[10px] font-medium">
             {CHALLENGES.map((ch, idx) => {
-              const isDone = idx < currentChallengeIdx || cameraState === 'COMPLETED';
-              const isCurrent = idx === currentChallengeIdx && cameraState !== 'COMPLETED';
+              const status = stepStatuses[idx];
+              const isPassed = status === 'PASSED';
+              const isDetecting = status === 'DETECTING';
               return (
                 <div
                   key={ch.id}
                   className={`p-1.5 rounded border transition-all ${
-                    isDone
+                    isPassed
                       ? 'bg-success-subtle border-success/30 text-success font-semibold'
-                      : isCurrent
-                      ? 'bg-accent/10 border-accent text-accent font-semibold shadow-sm'
+                      : isDetecting
+                      ? 'bg-accent/10 border-accent text-accent font-semibold shadow-sm animate-pulse'
                       : 'bg-surface-alt border-border text-ink-tertiary'
                   }`}
                 >
-                  <div className="truncate">
-                    {isDone ? '✓ ' : `${idx + 1}. `}
-                    {ch.title.split(' ')[0]}
+                  <div className="truncate flex items-center justify-center gap-1">
+                    {isPassed ? <CheckCircle2 className="w-3 h-3 text-success" /> : `${idx + 1}. `}
+                    <span>{ch.title.split(' ')[0]}</span>
+                  </div>
+                  <div className="text-[9px] opacity-75 mt-0.5">
+                    {status}
                   </div>
                 </div>
               );
@@ -898,8 +1055,12 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
           {/* Action Bar */}
           <div className="flex items-center justify-between pt-1 border-t border-border">
             <div className="flex items-center gap-1 text-[11px] text-ink-tertiary">
-              <ShieldCheck className="w-3.5 h-3.5 text-success" />
-              <span>ICAO 9303 Compliant Active Liveness</span>
+              <ShieldCheck className={`w-3.5 h-3.5 ${allChallengesPassed ? 'text-success' : 'text-accent'}`} />
+              <span>
+                {allChallengesPassed
+                  ? 'All 4 Liveness Challenges Verified'
+                  : 'Active Sequential Anti-Spoofing Verification'}
+              </span>
             </div>
 
             <div className="flex items-center gap-2">
@@ -909,10 +1070,10 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
                     type="button"
                     onClick={handleBypassChallenges}
                     className="text-[11px] text-ink-secondary hover:text-ink flex items-center gap-1 px-2 py-1 cursor-pointer transition-colors"
-                    title="Bypass challenges for travelers with physical limitations"
+                    title="Manual bypass for travelers with physical limitations or infirmity (records as unverified)"
                   >
-                    <SkipForward className="w-3 h-3 text-accent" />
-                    <span>Pass Challenge Steps</span>
+                    <SkipForward className="w-3 h-3 text-amber-500" />
+                    <span>Operator Override</span>
                   </button>
                   <button
                     type="button"
@@ -925,10 +1086,19 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
                     variant="primary"
                     size="sm"
                     icon={Camera}
-                    onClick={executeCapture}
-                    disabled={cameraState === 'CAMERA_STARTING' || cameraState === 'ERROR'}
+                    onClick={() => executeCapture(isManualOverride)}
+                    disabled={
+                      cameraState === 'CAMERA_STARTING' ||
+                      cameraState === 'ERROR' ||
+                      (!allChallengesPassed && !isManualOverride)
+                    }
+                    className={
+                      allChallengesPassed
+                        ? 'bg-success hover:bg-success-dark text-white shadow-md animate-bounce'
+                        : ''
+                    }
                   >
-                    Direct Capture
+                    {allChallengesPassed ? 'Capture Verified Biometric' : 'Complete Challenges to Capture'}
                   </Button>
                 </>
               ) : (

@@ -24,6 +24,7 @@ export default function ReviewsQueuePage() {
   const [statusFilter, setStatusFilter] = useState(''); // '' | 'PENDING' | 'APPROVED' | 'ESCALATED' | 'REJECTED'
   const [docTypeFilter, setDocTypeFilter] = useState('');
   const [checkpointFilter, setCheckpointFilter] = useState('');
+  const [provenanceFilter, setProvenanceFilter] = useState('all'); // 'all' | 'operational' | 'synthetic'
 
   // Selected screening for slide-over drawer
   const [selectedLog, setSelectedLog] = useState(null);
@@ -56,6 +57,19 @@ export default function ReviewsQueuePage() {
     return clean.length > 4 ? `${clean.slice(0, 2)}****${clean.slice(-2)}` : '****';
   };
 
+  const isLogSynthetic = (log) => {
+    return (
+      log.pipeline_version?.includes('SYNTHETIC') ||
+      log.raw_document_image_path?.includes('sample_') ||
+      (log.validation_flags_json || []).some(
+        (f) =>
+          f.code?.includes('SYNTHETIC') ||
+          f.code?.includes('BENCHMARK') ||
+          f.code?.includes('REFERENCE_MATCH')
+      )
+    );
+  };
+
   const getPrimaryReason = (log) => {
     const flags = log.validation_flags_json || [];
     if (flags.length > 0 && flags[0]?.human_explanation) return flags[0].human_explanation;
@@ -68,6 +82,10 @@ export default function ReviewsQueuePage() {
 
   // Filter application
   const filteredLogs = logs.filter((log) => {
+    const isSynth = isLogSynthetic(log);
+    if (provenanceFilter === 'operational' && isSynth) return false;
+    if (provenanceFilter === 'synthetic' && !isSynth) return false;
+
     if (riskFilter === 'flagged') {
       if (log.risk_level !== 'HIGH' && log.risk_level !== 'MEDIUM') return false;
     } else if (riskFilter === 'high') {
@@ -122,6 +140,24 @@ export default function ReviewsQueuePage() {
           {log.id.slice(0, 10)}…
         </span>
       ),
+    },
+    {
+      key: 'provenance',
+      label: 'SOURCE',
+      render: (log) => {
+        const isSynth = isLogSynthetic(log);
+        return (
+          <span
+            className={`text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase tracking-wider ${
+              isSynth
+                ? 'bg-purple-900/20 text-purple-400 border-purple-500/30'
+                : 'bg-emerald-900/20 text-emerald-400 border-emerald-500/30'
+            }`}
+          >
+            {isSynth ? 'SYNTHETIC' : 'OPERATIONAL'}
+          </span>
+        );
+      },
     },
     {
       key: 'timestamp',
@@ -323,8 +359,18 @@ export default function ReviewsQueuePage() {
           >
             <option value="">Document: All Types</option>
             <option value="PASSPORT">Passport</option>
-            <option value="AADHAAR">Aadhaar Card</option>
+            <option value="AADHAAR">Aadhaar</option>
             <option value="DRIVING_LICENCE">Driving Licence</option>
+          </select>
+
+          <select
+            value={provenanceFilter}
+            onChange={(e) => setProvenanceFilter(e.target.value)}
+            className="h-8 px-2 bg-surface border border-border rounded-sm text-xs text-ink cursor-pointer focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            <option value="all">Source: All Records</option>
+            <option value="operational">Source: Operational Only</option>
+            <option value="synthetic">Source: Synthetic Fixtures</option>
           </select>
 
           {checkpoints.length > 0 && (

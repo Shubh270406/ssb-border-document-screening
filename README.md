@@ -51,16 +51,66 @@ The workstation ingests scanned or camera-captured identity documents (Passport,
 
 ---
 
-## 3. Seed Accounts & Personas
+### MODE C — Single-Container Ephemeral Cloud Deployment (Vercel Container)
+- **Container**: `Dockerfile.vercel` multi-stage build combining compiled React SPA and FastAPI service.
+- **Default Database**: Ephemeral SQLite (`/tmp/sih_data/sih_screening.db`) fast-seeded from image template `backend/data/sih_screening.db`.
+- **Multi-Instance Session Sync**: HMAC-SHA256 signed JWT claims (with JTI and active personnel verification) enable seamless session auto-registration across dynamically spawned serverless containers.
+- **Persistence Limitation & Production PostgreSQL Compatibility**: In default SQLite mode on Vercel, local `/tmp` storage is ephemeral to each container instance. While individual container lifecycles retain full screening and audit functionality, cross-container data replication across cold starts requires an external persistent database. The backend automatically switches to enterprise connection-pooled PostgreSQL whenever `DATABASE_URL` is set to a valid PostgreSQL connection string (e.g., Supabase, Neon, AWS RDS, or Cloud SQL).
 
-| Role | Badge ID | Access Key | Checkpoint Location |
+---
+
+## 3. Personnel Roles & Access Matrix
+
+| Role | Badge ID | Authorized Clearances | Primary Checkpoint |
 |---|---|---|---|
-| **Border Officer** | `SSB-7741` | `officer123` | Raxaul Checkpoint Unit A (Indo-Nepal) |
-| **Supervisor** | `SSB-1002` | `super123` | Raniganj Integrated Checkpost (Indo-Bangladesh) |
-| **Senior Analyst** | `SSB-5099` | `analyst123` | Panitanki Land Port Unit |
-| **Commandant (Admin)** | `SSB-0001` | `admin123` | SSB HQ Command Center |
+| **Border Officer** | `SSB-7741` | Screening, Review Queue, Station Overview | Raxaul Checkpoint Unit A (Indo-Nepal) |
+| **Supervisor** | `SSB-1002` | Screening, Secondary Review, Audit, Analytics | Raniganj Integrated Checkpost (Indo-Bangladesh) |
+| **Senior Analyst** | `SSB-5099` | Audit Ledger, Forensics Analytics, Station Overview | Panitanki Land Port Unit |
+| **Commandant (Admin)** | `SSB-0001` | Admin Control Plane (`/admin/*`) & Operational Station | SSB HQ Command Center (Multi-CP Grid) |
 
-*(Quick demo persona buttons are available on the Login screen for 1-click credential filling).*
+*(Note: Passwords are encrypted with Argon2id hashes in accordance with MHA/SSB cybersecurity standards. In local development environments, personnel accounts are provisioned via seed fixtures).*
+
+---
+
+## 3.1. Admin Control Plane Separation & Role-Aware Architecture
+
+The system enforces architectural separation between the **Operational Workstation** and the **Admin Control Plane**:
+
+```
+PUBLIC
+│
+├── /login ────────────────── Operational Authentication Entry Point
+│   ├── OFFICER    ─────────► /screening (Hero Operational Interface)
+│   ├── SUPERVISOR ─────────► /review    (Secondary Adjudication Queue)
+│   ├── ANALYST    ─────────► /analytics (Screening Forensics Intelligence)
+│   └── ADMIN      ─────────► /admin     (Admin Control Plane Dashboard)
+│
+├── OPERATIONAL WORKSTATION ── Checkpoint Terminal Interface
+│   ├── /screening            Document Forensics & Biometric Screening
+│   ├── /review & /reviews    Review Queue & Secondary Adjudication
+│   ├── /audit                Cryptographic Audit Ledger & Chain Verification
+│   ├── /analytics            Cross-Checkpoint Trends & Forensics Telemetry
+│   └── /dashboard            Station Multi-Terminal Overview
+│
+└── ADMIN CONTROL PLANE ────── Restricted System Administration (/admin/*)
+    ├── /admin/login          Dedicated Admin Login (rejects non-admin roles)
+    ├── /admin                Command Dashboard & Readiness Telemetry
+    ├── /admin/officers       Personnel Directory & Activation Controls (Mutable)
+    ├── /admin/checkpoints    Checkpoint Terminal Deployment (Mutable)
+    ├── /admin/roles          Institutional RBAC Clearance Matrix (Read-Only)
+    ├── /admin/reference-data Synthetic Benchmark Reference Dataset (Read-Only)
+    ├── /admin/watchlists     Lookout Circulars Registry (Mutable, Synthetic)
+    ├── /admin/configuration  Deterministic Forensics & Biometric Thresholds (Read-Only)
+    ├── /admin/audit          Security Audit Trail & SHA-256 Chain Verification
+    └── /admin/system-health  Live Subsystem Diagnostics (OCR, ArcFace, Liveness)
+```
+
+### Security & Clearance Boundaries:
+1. **Frontend Route Protection**: Unauthenticated requests to `/admin/*` redirect to `/admin/login`. Authenticated non-admin personnel (`OFFICER`, `SUPERVISOR`, `ANALYST`) visiting `/admin` receive a clean **403 Forbidden** security screen and cannot view control-plane modules.
+2. **Operational Nav Cleanup**: The legacy Administration sidebar item is completely removed from operational navigation. Only authenticated `ADMIN` users receive a discrete entry point to the Control Plane.
+3. **Server-Side Authorization**: Every administrative API endpoint (`/api/v1/officers`, `/api/v1/checkpoints` mutations, `/api/v1/auth/security-events`, `/api/v1/reference/documents`) strictly enforces server-side `require_roles(["ADMIN"])`. Frontend checks never act as the sole security boundary.
+4. **Synthetic Data Policy**: All watchlist records, lookout circulars, and reference documents are explicitly labeled **SYNTHETIC / DEMO** to prevent confusion with operational national security intelligence.
+5. **No Metric Fabrication**: All dashboard metrics, subsystem states, and audit chain statuses are queried live from the host Python runtime. No fake AI accuracy percentages or fabricated uptime counts are generated.
 
 ---
 
@@ -166,32 +216,35 @@ In compliance with data privacy standards for border workstations:
 
 ---
 
-## 8. Automated Test Suite (54/54 Passing)
+## 8. Automated Test Suite (160/160 Passing)
 
 Execute the full backend test suite:
 ```powershell
-cd backend
-..\venv\Scripts\python -m pytest -v
+.\venv\Scripts\python.exe -m pytest -q
 ```
 
-### Verified Test Categories:
-- `tests/test_checkpoints_and_officers.py`:
-  - Multi-checkpoint creation, retrieval, and status filtering
-  - Officer RBAC, authentication, and checkpoint assignment
-  - System health endpoint diagnostic probing
-  - Screening sub-telemetry latency verification
-- `tests/test_audit_chain.py`:
-  - Genesis block anchor verification
-  - Multi-record unbroken hash chain verification
-  - Tampered record content detection
-  - Broken previous hash link detection
-  - Deterministic hash consistency across multiple recalculations
-  - Server-side PII masking helper functions
-- `tests/test_api.py`:
-  - CSV audit export headers, content, and masking
-  - Upload file size (>10MB) and extension validation
-  - Biometric engine reporting and liveness challenge pass-through
-  - Screening upload, analyze, verify, evaluate, and record-decision workflows
+### Verified Test Categories (160 Automated Tests):
+- `tests/test_admin_portal_rbac.py` (20 Tests):
+  - Strict 401 unauthenticated access rejection across all administrative endpoints.
+  - Complete 403 Forbidden enforcement on `/api/v1/officers`, `/api/v1/checkpoints`, `/api/v1/auth/security-events`, and `/api/v1/reference/documents` for operational roles (`OFFICER`, `SUPERVISOR`, `ANALYST`).
+  - Full privileged operational oversight and registry manipulation for verified `ADMIN` accounts.
+  - Revoked admin session token rejection.
+- `tests/test_training_workflow_auth.py` (11 Tests):
+  - Unauthenticated rejection on `/screening/scenarios` and `/screening/scenarios/{key}/sample/{type}` (401).
+  - Authenticated scenario retrieval for `OFFICER`, `SUPERVISOR`, and `ADMIN`.
+  - Analyst role restriction (403 Forbidden).
+  - Strict sample allowlist and path traversal prevention (`../../etc/passwd` rejection).
+  - Revoked session token rejection and forged signature rejection.
+  - Ephemeral multi-instance session verification across repeated `/auth/me` requests.
+- `tests/test_auth_security.py` (51 Tests):
+  - Argon2id password hashing and automatic legacy hash migration.
+  - JWT claim validation (sub, role, jti, exp) and HMAC-SHA256 signature verification.
+  - Session revocation, lockout, and checkpoint switching security.
+- `tests/test_release_candidate_matrix.py` (15 Tests):
+  - Cross-module end-to-end regression validation for all document types and biometric models.
+- `tests/test_checkpoints_and_officers.py`: Multi-checkpoint creation, retrieval, and status filtering.
+- `tests/test_audit_chain.py`: Genesis anchor, unbroken hash chain, tampered record detection, and PII masking.
+- `tests/test_api.py`: CSV audit export, upload constraints, biometric engine reporting, and decision recording.
 - `tests/test_ocr.py`: Document classification, MRZ extraction, and fallback parsing.
 - `tests/test_validation.py`: ICAO 9303 checksums, Aadhaar Verhoeff D5 mathematical checks, watchlist lookups.
 - `tests/test_tampering.py`: Error Level Analysis (ELA), JPEG 8x8 DCT grid, boundary Canny gradients, heatmap generation.

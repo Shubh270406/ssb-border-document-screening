@@ -23,15 +23,17 @@ export default function Header({ user, setUser, onFlaggedCountChange, onToggleMo
       })
       .catch(() => {});
 
-    // Poll flagged count for reviews badge
-    getAuditLogs({ limit: 50 })
-      .then((logs) => {
-        const flagged = (logs || []).filter(
-          (l) => (l.risk_level === 'HIGH' || l.risk_level === 'MEDIUM') && (!l.officer_decision || l.officer_decision === 'PENDING')
-        ).length;
-        if (onFlaggedCountChange) onFlaggedCountChange(flagged);
-      })
-      .catch(() => {});
+    // Poll flagged count for reviews badge ONLY when actively authenticated
+    if (user && user.badge_id && user.role) {
+      getAuditLogs({ limit: 50 })
+        .then((logs) => {
+          const flagged = (logs || []).filter(
+            (l) => (l.risk_level === 'HIGH' || l.risk_level === 'MEDIUM') && (!l.officer_decision || l.officer_decision === 'PENDING')
+          ).length;
+          if (onFlaggedCountChange) onFlaggedCountChange(flagged);
+        })
+        .catch(() => {});
+    }
   }, [user, onFlaggedCountChange]);
 
   const handleCheckpointChange = async (e) => {

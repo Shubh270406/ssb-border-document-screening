@@ -5,8 +5,8 @@ import {
   FileCheck2,
   ScrollText,
   BarChart3,
-  SlidersHorizontal,
   LayoutDashboard,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 
@@ -71,14 +71,8 @@ export default function Sidebar({
       ],
     },
     {
-      title: 'ADMIN',
+      title: 'STATION',
       items: [
-        {
-          to: '/admin',
-          label: 'Administration',
-          icon: SlidersHorizontal,
-          roles: ['ADMIN'],
-        },
         {
           to: '/dashboard',
           label: 'Station Overview',
@@ -158,6 +152,29 @@ export default function Sidebar({
             </div>
           </div>
         ))}
+
+        {userRole === 'ADMIN' && (
+          <div className="pt-2 border-t border-border mt-1">
+            {!isRail ? (
+              <NavLink
+                to="/admin"
+                onClick={() => onCloseMobile && onCloseMobile()}
+                className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-blue-600 dark:text-blue-400 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/20 rounded transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0 text-blue-500" />
+                <span>Admin Control Plane</span>
+              </NavLink>
+            ) : (
+              <NavLink
+                to="/admin"
+                title="Admin Control Plane"
+                className="flex items-center justify-center h-10 w-full text-blue-400 hover:bg-blue-500/10 rounded transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4" />
+              </NavLink>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Security & Lineage Footnote */}

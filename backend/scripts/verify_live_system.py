@@ -41,20 +41,26 @@ def main():
         ("Senior Analyst", "SSB-5099", "analyst123", "ANALYST"),
         ("Commandant (Admin)", "SSB-0001", "admin123", "ADMIN")
     ]
+    tokens = {}
     for r_label, b_id, pwd, exp_role in roles_creds:
         login_res = test_endpoint(f"Login {r_label}", "POST", f"{BASE_URL}/auth/login", json={
             "badge_id": b_id,
             "password": pwd
         })
         if login_res and login_res.status_code == 200:
+            token = login_res.json().get("access_token")
+            tokens[exp_role] = token
             u = login_res.json().get("user", {})
             print(f"   -> {u.get('full_name')} ({u.get('role')}) assigned to {u.get('checkpoint_location')}")
 
-    # 4. Checkpoints Listing
-    test_endpoint("List Checkpoints", "GET", f"{BASE_URL}/checkpoints")
+    officer_headers = {"Authorization": f"Bearer {tokens.get('OFFICER')}"} if tokens.get("OFFICER") else {}
+    admin_headers = {"Authorization": f"Bearer {tokens.get('ADMIN')}"} if tokens.get("ADMIN") else {}
 
-    # 5. Officers Listing
-    test_endpoint("List Officers", "GET", f"{BASE_URL}/officers")
+    # 4. Checkpoints Listing
+    test_endpoint("List Checkpoints", "GET", f"{BASE_URL}/checkpoints", headers=officer_headers)
+
+    # 5. Officers Listing (Admin clearance)
+    test_endpoint("List Officers", "GET", f"{BASE_URL}/officers", headers=admin_headers)
 
     # 6. Test Calibrated Demo Scenarios
     scenarios = [
@@ -72,6 +78,7 @@ def main():
         with open(doc_p, "rb") as fd, open(live_p, "rb") as fl:
             scan_res = requests.post(
                 f"{BASE_URL}/screening/scan",
+                headers=officer_headers,
                 files={
                     "document_file": (doc_file, fd, "image/jpeg"),
                     "live_photo_file": (live_file, fl, "image/jpeg")
@@ -93,20 +100,20 @@ def main():
 
     # 7. Record Decision
     if last_screening_id:
-        test_endpoint("Record Decision", "POST", f"{BASE_URL}/screening/record-decision", json={
+        test_endpoint("Record Decision", "POST", f"{BASE_URL}/screening/record-decision", headers=officer_headers, json={
             "screening_id": last_screening_id,
             "officer_decision": "APPROVE",
             "officer_notes": "Automated verification passed."
         })
 
     # 8. Audit Logs
-    test_endpoint("Audit Logs", "GET", f"{BASE_URL}/audit/logs?limit=10")
+    test_endpoint("Audit Logs", "GET", f"{BASE_URL}/audit/logs?limit=10", headers=admin_headers)
 
     # 9. Audit Export CSV
-    test_endpoint("Audit Export CSV", "GET", f"{BASE_URL}/audit/export")
+    test_endpoint("Audit Export CSV", "GET", f"{BASE_URL}/audit/export", headers=admin_headers)
 
     # 10. Audit Chain Verification
-    chain_res = test_endpoint("Verify SHA-256 Audit Chain", "GET", f"{BASE_URL}/audit/verify-chain")
+    chain_res = test_endpoint("Verify SHA-256 Audit Chain", "GET", f"{BASE_URL}/audit/verify-chain", headers=admin_headers)
     if chain_res and chain_res.status_code == 200:
         c_data = chain_res.json()
         print(f"   -> Valid: {c_data.get('is_valid')} | Records Checked: {c_data.get('total_records')} | Message: {c_data.get('message')}")
@@ -121,6 +128,7 @@ def main():
     # Unsupported Extension
     res_err_ext = requests.post(
         f"{BASE_URL}/screening/scan",
+        headers=officer_headers,
         files={"document_file": ("malicious.exe", b"MZDummyPayload", "application/octet-stream")},
         data={"officer_id": "SSB-7741"}
     )
@@ -130,6 +138,7 @@ def main():
     large_payload = b"0" * (11 * 1024 * 1024)
     res_err_size = requests.post(
         f"{BASE_URL}/screening/scan",
+        headers=officer_headers,
         files={"document_file": ("huge_image.jpg", large_payload, "image/jpeg")},
         data={"officer_id": "SSB-7741"}
     )
@@ -138,13 +147,14 @@ def main():
     # Corrupted / Un-decodable Image
     res_err_corrupt = requests.post(
         f"{BASE_URL}/screening/scan",
+        headers=officer_headers,
         files={"document_file": ("corrupt.jpg", b"NOT_A_VALID_IMAGE_BYTES_STREAM", "image/jpeg")},
         data={"officer_id": "SSB-7741"}
     )
     print(f"[{'PASSED' if res_err_corrupt.status_code == 400 else 'FAILED'}] Corrupted Image Decoding Rejection ({res_err_corrupt.status_code}) -> Expected 400")
 
     # Non-existent Audit Log
-    res_err_log = requests.get(f"{BASE_URL}/audit/logs/non-existent-uuid-0000")
+    res_err_log = requests.get(f"{BASE_URL}/audit/logs/non-existent-uuid-0000", headers=officer_headers)
     print(f"[{'PASSED' if res_err_log.status_code == 404 else 'FAILED'}] Non-Existent Audit Record Handling ({res_err_log.status_code}) -> Expected 404")
 
     # Non-existent Checkpoint

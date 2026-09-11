@@ -8,8 +8,8 @@ from app.db.models import Officer, Checkpoint, SecurityAuditLog, AuthSession
 from app.core.security import verify_password, create_access_token, get_password_hash, is_legacy_hash
 from app.core import config
 from app.core.audit_chain import compute_security_event_hash, GENESIS_HASH
-from app.schemas.user import LoginRequest, TokenResponse, UserResponse, CheckpointSwitchRequest
-from app.api.deps import get_current_user, get_optional_current_user, get_current_jti
+from app.schemas.user import LoginRequest, TokenResponse, UserResponse, CheckpointSwitchRequest, SecurityEventResponse
+from app.api.deps import get_current_user, get_optional_current_user, get_current_jti, require_roles
 
 router = APIRouter()
 
@@ -374,4 +374,22 @@ def logout(
         "status": "SUCCESS",
         "detail": "Officer session revoked and logged out successfully."
     }
+
+
+@router.get("/security-events", response_model=List[SecurityEventResponse])
+def get_security_events(
+    event_type: Optional[str] = None,
+    limit: int = 50,
+    current_user: Officer = Depends(require_roles(["ADMIN"])),
+    db: Session = Depends(get_db)
+):
+    """
+    Returns recent immutable security audit events (logins, logouts, unauthorized attempts).
+    Strictly restricted to authenticated personnel holding ADMIN role.
+    """
+    query = db.query(SecurityAuditLog)
+    if event_type:
+        query = query.filter(SecurityAuditLog.event_type == event_type.upper())
+    return query.order_by(SecurityAuditLog.timestamp.desc()).limit(min(limit, 200)).all()
+
 

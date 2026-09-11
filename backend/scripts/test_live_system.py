@@ -7,7 +7,7 @@ from urllib.error import HTTPError
 BASE_URL = "http://127.0.0.1:8000/api/v1"
 SAMPLE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "sample_documents")
 
-def make_multipart_request(url, fields, files):
+def make_multipart_request(url, fields, files, token=None):
     boundary = "----WebKitFormBoundary7MA4YWxkTrZu0gW"
     body = bytearray()
     
@@ -32,6 +32,8 @@ def make_multipart_request(url, fields, files):
     
     req = urllib.request.Request(url, data=bytes(body))
     req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
     with urllib.request.urlopen(req) as resp:
         return resp.status, json.loads(resp.read().decode("utf-8"))
 
@@ -51,8 +53,12 @@ def test_live_system():
         token = auth_res["access_token"]
         print(f"2. Auth Login: Officer={auth_res['user']['full_name']} ({auth_res['user']['badge_id']}) - Token received")
         
+    auth_headers = {"Authorization": f"Bearer {token}"}
+    json_auth_headers = {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
+
     # 3. Checkpoints
-    with urllib.request.urlopen(f"{BASE_URL}/checkpoints") as resp:
+    cp_req = urllib.request.Request(f"{BASE_URL}/checkpoints", headers=auth_headers)
+    with urllib.request.urlopen(cp_req) as resp:
         cps = json.loads(resp.read().decode("utf-8"))
         print(f"3. Checkpoints List: {len(cps)} active checkpoints available")
         
@@ -76,7 +82,8 @@ def test_live_system():
             files={
                 "document_file": (doc_file, doc_path, "image/jpeg"),
                 "live_photo_file": (live_file, live_path, "image/jpeg")
-            }
+            },
+            token=token
         )
         actual_risk = scan_res["risk_assessment"]["risk_level"]
         actual_score = scan_res["risk_assessment"]["overall_risk_score"]
@@ -90,23 +97,26 @@ def test_live_system():
         "decision": "APPROVE",
         "notes": "Verified genuine passport and matching biometrics at Raxaul Unit A."
     }).encode("utf-8")
-    req = urllib.request.Request(f"{BASE_URL}/screening/record-decision", data=decision_payload, headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(f"{BASE_URL}/screening/record-decision", data=decision_payload, headers=json_auth_headers)
     with urllib.request.urlopen(req) as resp:
         dec_res = json.loads(resp.read().decode("utf-8"))
         print(f"\n5. Record Officer Decision: Status={dec_res.get('status')}, Record Hash={dec_res.get('record_hash')[:24]}...")
         
     # 6. Audit logs
-    with urllib.request.urlopen(f"{BASE_URL}/audit/logs") as resp:
+    audit_req = urllib.request.Request(f"{BASE_URL}/audit/logs", headers=auth_headers)
+    with urllib.request.urlopen(audit_req) as resp:
         logs = json.loads(resp.read().decode("utf-8"))
         print(f"6. Audit Logs: {len(logs)} total screening logs retrieved")
         
     # 7. Chain verification
-    with urllib.request.urlopen(f"{BASE_URL}/audit/verify-chain") as resp:
+    verify_req = urllib.request.Request(f"{BASE_URL}/audit/verify-chain", headers=auth_headers)
+    with urllib.request.urlopen(verify_req) as resp:
         chain_res = json.loads(resp.read().decode("utf-8"))
         print(f"7. SHA-256 Audit Chain Integrity: Is Valid={chain_res.get('is_valid')}, Records={chain_res.get('records_checked')}, Msg={chain_res.get('message')}")
         
     # 8. CSV Export
-    with urllib.request.urlopen(f"{BASE_URL}/audit/export") as resp:
+    export_req = urllib.request.Request(f"{BASE_URL}/audit/export", headers=auth_headers)
+    with urllib.request.urlopen(export_req) as resp:
         csv_bytes = resp.read()
         print(f"8. CSV Export (/audit/export): Status={resp.status}, Content Length={len(csv_bytes)} bytes")
         

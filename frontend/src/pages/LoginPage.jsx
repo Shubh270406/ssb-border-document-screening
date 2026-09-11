@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { ArrowRight, Eye, EyeOff, Shield } from 'lucide-react';
 import { loginOfficer, getCheckpoints } from '../services/api';
+import { getRoleHome } from '../config/roleRouting';
 import Button from '../components/ui/Button';
 
 export default function LoginPage({ setUser }) {
@@ -54,11 +55,8 @@ export default function LoginPage({ setUser }) {
       };
       setUser(userProfile);
       localStorage.setItem('ssb_officer', JSON.stringify(userProfile));
-      if (userProfile.role === 'ANALYST') {
-        navigate('/analytics');
-      } else {
-        navigate('/screening');
-      }
+      const targetHome = getRoleHome(userProfile.role);
+      navigate(targetHome);
     } catch (err) {
       setError(err.response?.data?.detail || 'Authentication failed. Please verify badge ID and password.');
     } finally {
@@ -169,15 +167,28 @@ export default function LoginPage({ setUser }) {
           </div>
         </form>
 
-        {/* Demo Fast-Select Personnel Profiles (Development Only - Excluded from Production Bundle) */}
+        <div className="mt-4 pt-3 border-t border-border text-center">
+          <Link
+            to="/admin/login"
+            className="text-[11px] text-ink-tertiary hover:text-ink transition-colors inline-flex items-center justify-center gap-1.5"
+          >
+            <span>Restricted System Administration?</span>
+            <span className="text-accent font-semibold">Admin Login &rarr;</span>
+          </Link>
+        </div>
+
+        {/* Synthetic Evaluation Personas (Development / Evaluation Environment Only) */}
         {import.meta.env.DEV && (
           <div className="mt-6 pt-4 border-t border-border">
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center justify-between mb-1">
               <span className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider">
-                Development Personas
+                Development / Evaluation Environment
               </span>
-              <span className="text-[10px] text-accent font-mono">Dev Only</span>
+              <span className="text-[10px] text-accent font-mono font-semibold">Dev & Evaluation Only</span>
             </div>
+            <p className="text-[10px] text-ink-tertiary mb-2.5 leading-tight">
+              Synthetic evaluation benchmark identities. Demonstration passkeys documented in <code className="font-mono text-ink-secondary">DEMO_CREDENTIALS.md</code>.
+            </p>
 
             <div className="grid grid-cols-1 gap-1.5">
               <button

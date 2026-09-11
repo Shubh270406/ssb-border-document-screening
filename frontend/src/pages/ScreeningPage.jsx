@@ -21,7 +21,7 @@ import {
   AlertCircle,
   FileQuestion,
 } from 'lucide-react';
-import { scanDocument, submitDecision, getBackendOrigin } from '../services/api';
+import { scanDocument, submitDecision, getBackendOrigin, getCalibratedScenarios, getScenarioSampleBlob } from '../services/api';
 import PageHeader from '../components/PageHeader';
 import DocumentViewer from '../components/DocumentViewer';
 import BiometricComparison from '../components/BiometricComparison';
@@ -47,6 +47,7 @@ export default function ScreeningPage({ user }) {
   const [liveFile, setLiveFile] = useState(null);
   const [livePreview, setLivePreview] = useState(null);
   const [liveSource, setLiveSource] = useState(null); // 'upload' | 'camera' | 'synthetic' | null
+  const [liveTelemetry, setLiveTelemetry] = useState(null);
 
   // Cameras & Liveness
   const [showDocCamera, setShowDocCamera] = useState(false);
@@ -149,15 +150,24 @@ export default function ScreeningPage({ user }) {
       setActiveScenario(''); // Manual capture cancels synthetic scenario mode
     }
     setLivePreview(URL.createObjectURL(file));
-    setFaceDetected(true);
-    setHeadTurnDetected(true);
-    setCenterDetected(true);
-    setBlinkDetected(true);
     setError('');
   };
 
   // Preset Test Scenarios
-  const fetchSampleFile = async (filename) => {
+  const fetchSampleFile = async (filename, scenarioKey, sampleType) => {
+    // 1. Authoritative authenticated backend sample endpoint
+    if (scenarioKey && sampleType) {
+      try {
+        const blob = await getScenarioSampleBlob(scenarioKey, sampleType);
+        if (blob && blob.size > 0) return blob;
+      } catch (err) {
+        console.warn(`Authenticated sample retrieval for ${scenarioKey}/${sampleType} failed, trying candidates:`, err);
+      }
+    }
+
+    // 2. Progressive fallback candidates with Authorization header
+    const token = localStorage.getItem('ssb_token');
+    const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
     const origin = getBackendOrigin();
     const candidates = [
       origin ? `${origin}/static/sample_documents/${filename}` : null,
@@ -168,7 +178,7 @@ export default function ScreeningPage({ user }) {
 
     for (const url of candidates) {
       try {
-        const res = await fetch(url);
+        const res = await fetch(url, { headers: authHeaders });
         if (res.ok && !(res.headers.get('content-type') || '').includes('text/html')) {
           return await res.blob();
         }
@@ -186,8 +196,8 @@ export default function ScreeningPage({ user }) {
     setOfficerDecision(null);
     try {
       const [docBlob, liveBlob] = await Promise.all([
-        fetchSampleFile(docName),
-        fetchSampleFile(liveName),
+        fetchSampleFile(docName, key, 'document'),
+        fetchSampleFile(liveName, key, 'live'),
       ]);
       handleDocFileSelect(new File([docBlob], docName, { type: 'image/jpeg' }), 'synthetic');
       handleLiveFileSelect(new File([liveBlob], liveName, { type: 'image/jpeg' }), 'synthetic');
@@ -387,8 +397,11 @@ export default function ScreeningPage({ user }) {
     setError('');
   };
 
-  const handleLiveCapture = (file) => {
+  const handleLiveCapture = (file, telemetry = null) => {
     handleLiveFileSelect(file, 'camera');
+    if (telemetry) {
+      setLiveTelemetry(telemetry);
+    }
     setUseLiveCamera(false);
   };
 
@@ -437,6 +450,7 @@ export default function ScreeningPage({ user }) {
 
       if (docSource) formData.append('document_source', docSource);
       if (liveSource) formData.append('live_source', liveSource);
+      if (liveTelemetry) formData.append('liveness_telemetry', JSON.stringify(liveTelemetry));
 
       const result = await scanDocument(formData);
       clearInterval(timerRef.current);
@@ -486,6 +500,7 @@ export default function ScreeningPage({ user }) {
     setLiveFile(null);
     setLivePreview(null);
     setLiveSource(null);
+    setLiveTelemetry(null);
     setOfficerDecision(null);
     setOfficerNotes('');
     setError('');
@@ -501,14 +516,40 @@ export default function ScreeningPage({ user }) {
     setTimeout(() => setCopiedHash(false), 2000);
   };
 
-  // 5 Calibrated Operational Test Scenarios
-  const scenarios = [
+  // 5 Calibrated Operational Test Scenarios (Authoritatively fetched from backend)
+  const DEFAULT_SCENARIOS = [
     { key: 'sc1', label: 'Genuine Passport', expected: 'Low Risk (Clear)', doc: 'sample_passport_genuine.jpg', live: 'sample_traveler_match.jpg' },
     { key: 'sc2', label: 'Tampered Photo', expected: 'High Risk (ELA Anomaly)', doc: 'sample_passport_tampered.jpg', live: 'sample_traveler_match.jpg' },
     { key: 'sc3', label: 'Face Mismatch', expected: 'High Risk (Biometric Delta)', doc: 'sample_passport_genuine.jpg', live: 'sample_traveler_mismatch.jpg' },
     { key: 'sc4', label: 'Blacklisted Record', expected: 'High Risk (Watchlist Hit)', doc: 'sample_passport_blacklisted.jpg', live: 'sample_traveler_match.jpg' },
     { key: 'sc5', label: 'Tampered Aadhaar', expected: 'High Risk (Format Anomaly)', doc: 'sample_aadhaar_tampered.jpg', live: 'sample_traveler_match.jpg' },
   ];
+
+  const [scenariosList, setScenariosList] = useState(DEFAULT_SCENARIOS);
+
+  useEffect(() => {
+    getCalibratedScenarios()
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setScenariosList(
+            data.map((s) => ({
+              key: s.key,
+              label: s.label,
+              expected: s.expected_risk,
+              doc: s.document_file,
+              live: s.live_photo_file,
+              description: s.description,
+              is_synthetic: true,
+            }))
+          );
+        }
+      })
+      .catch((err) => {
+        console.warn('Backend scenarios fetch failed, using calibrated fallback fixtures:', err);
+      });
+  }, []);
+
+  const scenarios = scenariosList;
 
   // Data Provenance & Screening Mode Helpers
   const hasDoc = Boolean(activeScreening?.document_type && activeScreening.document_type !== 'NOT_PROVIDED');
@@ -1101,9 +1142,14 @@ export default function ScreeningPage({ user }) {
         <div className="flex flex-col gap-5">
           {/* Calibrated Operational Test Scenarios Strip (§24) */}
           <div className="bg-surface border border-border rounded p-3 sm:p-4 flex flex-col gap-2.5 min-w-0">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.04em] text-ink flex-wrap">
-              <Sparkles className="w-3.5 h-3.5 text-accent shrink-0" />
-              <span>Calibrated Test Scenarios (1-Click Automated Ingestion)</span>
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-[0.04em] text-ink flex-wrap">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-3.5 h-3.5 text-accent shrink-0" />
+                <span>Calibrated Test Scenarios (1-Click Automated Ingestion)</span>
+              </div>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
+                SYNTHETIC / DEMO BENCHMARK FIXTURES
+              </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 min-w-0">
@@ -1120,7 +1166,10 @@ export default function ScreeningPage({ user }) {
                         : 'bg-surface-alt border-border text-ink hover:bg-[#F1F5F9]'
                     }`}
                   >
-                    <div className="text-xs font-semibold truncate">{sc.label}</div>
+                    <div className="flex items-center justify-between gap-1">
+                      <div className="text-xs font-semibold truncate">{sc.label}</div>
+                      <span className="text-[9px] font-mono text-purple-600 bg-purple-50 px-1 py-0.5 rounded border border-purple-200 shrink-0">DEMO</span>
+                    </div>
                     <div className="text-[11px] text-ink-secondary truncate mt-0.5">{sc.expected}</div>
                   </button>
                 );
@@ -1370,6 +1419,13 @@ export default function ScreeningPage({ user }) {
                 </div>
               )}
             </div>
+
+            {error && (
+              <div className="p-2.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded text-xs text-danger flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-danger" />
+                <span>{error}</span>
+              </div>
+            )}
 
             <div className="flex justify-end gap-2 pt-2 border-t border-border">
               <Button

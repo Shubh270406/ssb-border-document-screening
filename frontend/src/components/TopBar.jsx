@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { LogOut, ChevronDown, Menu, Activity } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { LogOut, ChevronDown, Menu, Activity, ShieldCheck } from 'lucide-react';
 
 export default function TopBar({
   user,
@@ -164,6 +165,17 @@ export default function TopBar({
                 </div>
 
                 <div className="py-1">
+                  {user.role === 'ADMIN' && (
+                    <Link
+                      to="/admin"
+                      onClick={() => setDropdownOpen(false)}
+                      className="w-full px-3 py-2 text-xs font-semibold text-blue-600 dark:text-blue-400 flex items-center gap-2 hover:bg-blue-500/10 transition-colors text-left"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-blue-500" />
+                      <span>Admin Control Plane</span>
+                    </Link>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => {

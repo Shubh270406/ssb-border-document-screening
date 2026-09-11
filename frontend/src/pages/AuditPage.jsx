@@ -63,7 +63,11 @@ export default function AuditPage() {
       const res = await verifyAuditChain();
       setVerificationResult(res);
     } catch {
-      setVerificationResult({ is_valid: false, message: 'Chain validation check failed.', total_records: 0 });
+      if (logs.length === 0) {
+        setVerificationResult({ is_valid: true, message: 'No audit transactions have been recorded yet.', total_records: 0, records_checked: 0 });
+      } else {
+        setVerificationResult({ is_valid: false, message: 'Audit chain integrity failure detected.', total_records: logs.length });
+      }
     } finally {
       setVerifying(false);
     }
@@ -249,6 +253,10 @@ export default function AuditPage() {
     },
   ];
 
+  const isEmpty = logs.length === 0;
+  const isCompromised = !isEmpty && verificationResult?.is_valid === false;
+  const isValid = !isEmpty && !isCompromised;
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto min-w-0">
       <PageHeader
@@ -279,10 +287,12 @@ export default function AuditPage() {
         }
       />
 
-      {/* Prominent Cryptographic Chain Integrity Status Strip */}
+      {/* Prominent Cryptographic Chain Integrity Status Strip with 3 explicit states: EMPTY, VALID, COMPROMISED */}
       <div
         className={`p-3 rounded-md mb-4 flex items-center justify-between text-xs border transition-colors ${
-          verificationResult?.is_valid
+          isEmpty
+            ? 'bg-blue-50/70 border-blue-200 text-blue-900'
+            : isValid
             ? 'bg-green-50/70 border-green-200 text-success-dark'
             : 'bg-red-50/70 border-red-200 text-danger'
         }`}
@@ -290,17 +300,23 @@ export default function AuditPage() {
         <div className="flex items-center gap-2.5">
           <span
             className={`w-2 h-2 rounded-full ring-2 ${
-              verificationResult?.is_valid
+              isEmpty
+                ? 'bg-blue-500 ring-blue-300'
+                : isValid
                 ? 'bg-success ring-success/30'
                 : 'bg-danger ring-danger/30'
             }`}
           />
           <strong className="tracking-wide font-bold">
-            {verificationResult?.is_valid ? 'HASH CHAIN INTACT' : 'CHAIN COMPROMISE DETECTED'}
+            {isEmpty ? 'LEDGER EMPTY' : isValid ? 'HASH CHAIN INTACT' : 'CHAIN COMPROMISE DETECTED'}
           </strong>
           <span className="text-text-muted">—</span>
           <span className="text-text-secondary">
-            {verificationResult?.message || 'Cryptographic SHA-256 sequential block hashes verified without gap or alteration.'}
+            {isEmpty
+              ? 'No audit transactions have been recorded yet.'
+              : isValid
+              ? (verificationResult?.message || 'Audit chain intact. Cryptographic SHA-256 sequential block hashes verified.')
+              : (verificationResult?.message || 'Audit chain integrity failure detected.')}
           </span>
         </div>
 

@@ -25,3 +25,19 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
+
+class SecurityEventResponse(BaseModel):
+    id: str
+    timestamp: Any
+    event_type: str
+    officer_id: str
+    officer_name: Optional[str] = None
+    checkpoint_id: Optional[str] = None
+    checkpoint_location: Optional[str] = None
+    details: Optional[str] = None
+    ip_address: Optional[str] = None
+    event_hash: str
+    prev_event_hash: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
