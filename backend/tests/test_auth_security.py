@@ -1,3 +1,4 @@
+import os
 import uuid
 from datetime import datetime, timezone, timedelta
 import pytest
@@ -802,4 +803,139 @@ def test_48_officer_cannot_spoof_officer_id_in_screening_scan():
                     db.commit()
             finally:
                 db.close()
+
+
+def test_49_ephemeral_multi_instance_session_propagation():
+    """49. Multi-instance ephemeral runtime (e.g. Vercel) auto-registers valid authentic JWT sessions."""
+    os.environ["EPHEMERAL_MULTI_INSTANCE"] = "1"
+    new_jti = str(uuid.uuid4())
+    token = create_access_token({
+        "sub": "SSB-7741",
+        "role": "OFFICER",
+    }, jti=new_jti)
+
+    try:
+        # Token arrives at an instance where new_jti is not yet in DB
+        db = SessionLocal()
+        try:
+            assert db.query(AuthSession).filter(AuthSession.jti == new_jti).first() is None
+        finally:
+            db.close()
+
+        resp = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+        assert resp.status_code == 200
+        assert resp.json()["badge_id"] == "SSB-7741"
+
+        # Verify session was registered in local instance DB
+        db = SessionLocal()
+        try:
+            session = db.query(AuthSession).filter(AuthSession.jti == new_jti).first()
+            assert session is not None
+            assert session.badge_id == "SSB-7741"
+            assert session.revoked_at is None
+        finally:
+            db.close()
+    finally:
+        os.environ.pop("EPHEMERAL_MULTI_INSTANCE", None)
+        # Clean up created session
+        db = SessionLocal()
+        try:
+            db.query(AuthSession).filter(AuthSession.jti == new_jti).delete()
+            db.commit()
+        finally:
+            db.close()
+
+
+def test_50_ephemeral_multi_instance_revocation_enforced():
+    """50. Multi-instance ephemeral runtime still strictly rejects revoked sessions."""
+    os.environ["EPHEMERAL_MULTI_INSTANCE"] = "1"
+    revoked_jti = str(uuid.uuid4())
+    token = create_access_token({
+        "sub": "SSB-7741",
+        "role": "OFFICER",
+    }, jti=revoked_jti)
+
+    # Insert pre-revoked session
+    db = SessionLocal()
+    try:
+        off = db.query(Officer).filter(Officer.badge_id == "SSB-7741").first()
+        now = datetime.now(timezone.utc)
+        db.add(AuthSession(
+            jti=revoked_jti,
+            officer_id=off.id,
+            badge_id=off.badge_id,
+            issued_at=now,
+            expires_at=now + timedelta(hours=1),
+            revoked_at=now,
+            last_seen_at=now
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    try:
+        resp = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+        assert resp.status_code == 401
+        assert "revoked" in resp.json()["detail"].lower()
+    finally:
+        os.environ.pop("EPHEMERAL_MULTI_INSTANCE", None)
+        db = SessionLocal()
+        try:
+            db.query(AuthSession).filter(AuthSession.jti == revoked_jti).delete()
+            db.commit()
+        finally:
+            db.close()
+
+
+def test_51_analyst_permissions_and_boundaries():
+    """51. Analyst can access read-only audit/analytics but cannot perform unauthorized mutations."""
+    login_resp = client.post("/api/v1/auth/login", json={"badge_id": "SSB-5099", "password": "analyst123"})
+    assert login_resp.status_code == 200
+    analyst_token = login_resp.json()["access_token"]
+    headers = {"Authorization": f"Bearer {analyst_token}"}
+
+    # 1. Profile retrieval succeeds
+    me_resp = client.get("/api/v1/auth/me", headers=headers)
+    assert me_resp.status_code == 200
+    assert me_resp.json()["role"] == "ANALYST"
+
+    # 2. Border-wide audit logs inspection succeeds
+    logs_resp = client.get("/api/v1/audit/logs", headers=headers)
+    assert logs_resp.status_code == 200
+    assert isinstance(logs_resp.json(), list)
+
+    # 3. Cryptographic chain verification succeeds
+    chain_resp = client.get("/api/v1/audit/verify-chain", headers=headers)
+    assert chain_resp.status_code == 200
+    assert chain_resp.json()["valid"] is True
+
+    # 4. Prohibited mutation: recording screening decision -> 403 Forbidden
+    dec_resp = client.post(
+        "/api/v1/screening/record-decision",
+        json={"screening_id": "fake-id", "officer_decision": "CLEARED"},
+        headers=headers
+    )
+    assert dec_resp.status_code == 403
+
+    # 5. Prohibited mutation: adding blacklisted document -> 403 Forbidden
+    black_resp = client.post(
+        "/api/v1/reference/blacklist",
+        json={"document_type": "PASSPORT", "document_number": "Z9999999", "reason": "Test"},
+        headers=headers
+    )
+    assert black_resp.status_code == 403
+
+    # 6. Prohibited mutation: creating personnel -> 403 Forbidden
+    off_resp = client.post(
+        "/api/v1/officers",
+        json={"badge_id": "SSB-9999", "full_name": "Test", "role": "OFFICER", "password": "test"},
+        headers=headers
+    )
+    assert off_resp.status_code == 403
+
+    # 7. Crucial check: 403 responses did NOT destroy or log out the session
+    after_resp = client.get("/api/v1/auth/me", headers=headers)
+    assert after_resp.status_code == 200
+    assert after_resp.json()["badge_id"] == "SSB-5099"
+
 

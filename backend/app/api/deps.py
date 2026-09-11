@@ -1,10 +1,12 @@
-from datetime import datetime, timezone
+import os
+from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Callable, Any, Dict
 from fastapi import Depends, HTTPException, status, Header, Request
 from sqlalchemy.orm import Session
-from app.core.database import get_db
+from app.core.database import get_db, get_db_type
 from app.core.security import decode_access_token
 from app.db.models import Officer, Checkpoint, AuthSession
+from app.core import config
 
 def get_current_user(
     authorization: Optional[str] = Header(None),
@@ -54,6 +56,56 @@ def get_current_user(
     
     # Authoritative server-side session check
     auth_session = db.query(AuthSession).filter(AuthSession.jti == str(jti)).first()
+    if not auth_session:
+        # In multi-instance ephemeral environments (e.g. Vercel serverless with SQLite),
+        # an active session created on Instance A may arrive at Instance B where the local
+        # SQLite database has not seen the session row.
+        # If the token is cryptographically authentic (valid signature with SECRET_KEY),
+        # unexpired, and belongs to an active personnel record, register the session in
+        # this instance's local store so subsequent queries succeed.
+        is_ephemeral_runtime = bool(
+            os.getenv("VERCEL") or 
+            os.getenv("AWS_LAMBDA_FUNCTION_NAME") or 
+            os.getenv("EPHEMERAL_MULTI_INSTANCE")
+        )
+        if is_ephemeral_runtime and get_db_type() == "sqlite":
+            now_utc = datetime.now(timezone.utc)
+            iat_val = payload.get("iat")
+            exp_val = payload.get("exp")
+            issued_at = datetime.fromtimestamp(iat_val, tz=timezone.utc) if iat_val else now_utc
+            expires_at = datetime.fromtimestamp(exp_val, tz=timezone.utc) if exp_val else (now_utc + timedelta(minutes=config.ACCESS_TOKEN_EXPIRE_MINUTES))
+            
+            # Authoritative officer verification before auto-registering session
+            officer = db.query(Officer).filter(Officer.badge_id == str(badge_id)).first()
+            if not officer:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Personnel account associated with this session no longer exists.",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            if officer.status != "ACTIVE":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Personnel account '{officer.badge_id}' is {officer.status}. Contact checkpoint supervisor.",
+                )
+            
+            auth_session = AuthSession(
+                jti=str(jti),
+                officer_id=officer.id,
+                badge_id=officer.badge_id,
+                issued_at=issued_at,
+                expires_at=expires_at,
+                revoked_at=None,
+                last_seen_at=now_utc
+            )
+            try:
+                db.add(auth_session)
+                db.commit()
+                db.refresh(auth_session)
+            except Exception:
+                db.rollback()
+                auth_session = db.query(AuthSession).filter(AuthSession.jti == str(jti)).first()
+
     if not auth_session:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -145,6 +197,16 @@ def get_optional_current_user(
                     AuthSession.revoked_at.is_(None)
                 ).first()
                 if session:
+                    return db.query(Officer).filter(
+                        Officer.badge_id == str(payload["sub"]),
+                        Officer.status == "ACTIVE"
+                    ).first()
+                is_ephemeral_runtime = bool(
+                    os.getenv("VERCEL") or 
+                    os.getenv("AWS_LAMBDA_FUNCTION_NAME") or 
+                    os.getenv("EPHEMERAL_MULTI_INSTANCE")
+                )
+                if is_ephemeral_runtime and get_db_type() == "sqlite":
                     return db.query(Officer).filter(
                         Officer.badge_id == str(payload["sub"]),
                         Officer.status == "ACTIVE"

@@ -51,7 +51,7 @@ export default function ProtectedRoute({ user, allowedRoles, children }) {
           </div>
 
           <div className="flex justify-center">
-            <Link to="/screening">
+            <Link to={user?.role === 'ANALYST' ? '/analytics' : '/screening'}>
               <Button variant="primary" size="md" icon={ArrowLeft}>
                 Return to Operational Console
               </Button>

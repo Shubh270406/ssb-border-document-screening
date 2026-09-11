@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Eye, EyeOff, Shield, KeyRound } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Shield } from 'lucide-react';
 import { loginOfficer, getCheckpoints } from '../services/api';
 import Button from '../components/ui/Button';
 
 export default function LoginPage({ setUser }) {
-  const [badgeId, setBadgeId] = useState('SSB-7741');
+  const [badgeId, setBadgeId] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [checkpoint, setCheckpoint] = useState('Raxaul Checkpoint Unit A');
@@ -54,7 +54,11 @@ export default function LoginPage({ setUser }) {
       };
       setUser(userProfile);
       localStorage.setItem('ssb_officer', JSON.stringify(userProfile));
-      navigate('/screening');
+      if (userProfile.role === 'ANALYST') {
+        navigate('/analytics');
+      } else {
+        navigate('/screening');
+      }
     } catch (err) {
       setError(err.response?.data?.detail || 'Authentication failed. Please verify badge ID and password.');
     } finally {
@@ -165,94 +169,83 @@ export default function LoginPage({ setUser }) {
           </div>
         </form>
 
-        {/* Demo Fast-Select Personnel Profiles */}
-        <div className="mt-6 pt-4 border-t border-border">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
-              Synthetic Demo Profiles (Evaluation Only)
-            </span>
-            <span className="text-[10px] text-accent font-mono">Select demo profile</span>
-          </div>
-
-          <div className="grid grid-cols-1 gap-1.5 mb-3">
-            <button
-              type="button"
-              onClick={() => selectBadgeOnly('SSB-7741', 'Raxaul Checkpoint Unit A')}
-              className={`p-2 border rounded text-left transition-all flex items-center justify-between text-xs ${
-                badgeId === 'SSB-7741'
-                  ? 'border-accent bg-accent/5 font-medium'
-                  : 'border-border bg-surface-alt hover:bg-border/30'
-              }`}
-            >
-              <div>
-                <span className="text-ink font-semibold">Inspector R. K. Sharma</span>
-                <span className="text-ink-tertiary ml-1.5 text-[10px]">(Officer · Raxaul)</span>
-              </div>
-              <span className="font-mono text-[10px] bg-surface px-1.5 py-0.5 rounded border border-border text-ink-secondary">SSB-7741</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => selectBadgeOnly('SSB-1002', 'Raniganj Integrated Checkpost')}
-              className={`p-2 border rounded text-left transition-all flex items-center justify-between text-xs ${
-                badgeId === 'SSB-1002'
-                  ? 'border-accent bg-accent/5 font-medium'
-                  : 'border-border bg-surface-alt hover:bg-border/30'
-              }`}
-            >
-              <div>
-                <span className="text-ink font-semibold">Asst. Commandant A. Verma</span>
-                <span className="text-ink-tertiary ml-1.5 text-[10px]">(Supervisor · Raniganj)</span>
-              </div>
-              <span className="font-mono text-[10px] bg-surface px-1.5 py-0.5 rounded border border-border text-ink-secondary">SSB-1002</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => selectBadgeOnly('SSB-5099', 'Panitanki Land Port Unit')}
-              className={`p-2 border rounded text-left transition-all flex items-center justify-between text-xs ${
-                badgeId === 'SSB-5099'
-                  ? 'border-accent bg-accent/5 font-medium'
-                  : 'border-border bg-surface-alt hover:bg-border/30'
-              }`}
-            >
-              <div>
-                <span className="text-ink font-semibold">Senior Analyst P. Singh</span>
-                <span className="text-ink-tertiary ml-1.5 text-[10px]">(Analyst · Panitanki)</span>
-              </div>
-              <span className="font-mono text-[10px] bg-surface px-1.5 py-0.5 rounded border border-border text-ink-secondary">SSB-5099</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => selectBadgeOnly('SSB-0001', 'Raxaul Checkpoint Unit A')}
-              className={`p-2 border rounded text-left transition-all flex items-center justify-between text-xs ${
-                badgeId === 'SSB-0001'
-                  ? 'border-accent bg-accent/5 font-medium'
-                  : 'border-border bg-surface-alt hover:bg-border/30'
-              }`}
-            >
-              <div>
-                <span className="text-ink font-semibold">Commandant M. S. Rawat</span>
-                <span className="text-ink-tertiary ml-1.5 text-[10px]">(Admin · Multi-CP Grid)</span>
-              </div>
-              <span className="font-mono text-[10px] bg-surface px-1.5 py-0.5 rounded border border-border text-ink-secondary">SSB-0001</span>
-            </button>
-          </div>
-
-          <div className="p-2 rounded bg-surface-subtle border border-border/80 text-[10px] text-ink-tertiary space-y-1">
-            <div className="font-semibold text-ink-secondary flex items-center gap-1">
-              <KeyRound className="w-3 h-3 text-accent" />
-              <span>Reference Passwords:</span>
+        {/* Demo Fast-Select Personnel Profiles (Development Only - Excluded from Production Bundle) */}
+        {import.meta.env.DEV && (
+          <div className="mt-6 pt-4 border-t border-border">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider">
+                Development Personas
+              </span>
+              <span className="text-[10px] text-accent font-mono">Dev Only</span>
             </div>
-            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 font-mono text-[10px]">
-              <div>Officer: <span className="text-ink font-semibold">officer123</span></div>
-              <div>Supervisor: <span className="text-ink font-semibold">super123</span></div>
-              <div>Analyst: <span className="text-ink font-semibold">analyst123</span></div>
-              <div>Admin: <span className="text-ink font-semibold">admin123</span></div>
+
+            <div className="grid grid-cols-1 gap-1.5">
+              <button
+                type="button"
+                onClick={() => selectBadgeOnly('SSB-7741', 'Raxaul Checkpoint Unit A')}
+                className={`p-2 border rounded text-left transition-all flex items-center justify-between text-xs ${
+                  badgeId === 'SSB-7741'
+                    ? 'border-accent bg-accent/5 font-medium'
+                    : 'border-border bg-surface-alt hover:bg-border/30'
+                }`}
+              >
+                <div>
+                  <span className="text-ink font-semibold">Inspector R. K. Sharma</span>
+                  <span className="text-ink-tertiary ml-1.5 text-[10px]">(Officer · Raxaul)</span>
+                </div>
+                <span className="font-mono text-[10px] bg-surface px-1.5 py-0.5 rounded border border-border text-ink-secondary">SSB-7741</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => selectBadgeOnly('SSB-1002', 'Raniganj Integrated Checkpost')}
+                className={`p-2 border rounded text-left transition-all flex items-center justify-between text-xs ${
+                  badgeId === 'SSB-1002'
+                    ? 'border-accent bg-accent/5 font-medium'
+                    : 'border-border bg-surface-alt hover:bg-border/30'
+                }`}
+              >
+                <div>
+                  <span className="text-ink font-semibold">Asst. Commandant A. Verma</span>
+                  <span className="text-ink-tertiary ml-1.5 text-[10px]">(Supervisor · Raniganj)</span>
+                </div>
+                <span className="font-mono text-[10px] bg-surface px-1.5 py-0.5 rounded border border-border text-ink-secondary">SSB-1002</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => selectBadgeOnly('SSB-5099', 'Panitanki Land Port Unit')}
+                className={`p-2 border rounded text-left transition-all flex items-center justify-between text-xs ${
+                  badgeId === 'SSB-5099'
+                    ? 'border-accent bg-accent/5 font-medium'
+                    : 'border-border bg-surface-alt hover:bg-border/30'
+                }`}
+              >
+                <div>
+                  <span className="text-ink font-semibold">Senior Analyst P. Singh</span>
+                  <span className="text-ink-tertiary ml-1.5 text-[10px]">(Analyst · Panitanki)</span>
+                </div>
+                <span className="font-mono text-[10px] bg-surface px-1.5 py-0.5 rounded border border-border text-ink-secondary">SSB-5099</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => selectBadgeOnly('SSB-0001', 'Raxaul Checkpoint Unit A')}
+                className={`p-2 border rounded text-left transition-all flex items-center justify-between text-xs ${
+                  badgeId === 'SSB-0001'
+                    ? 'border-accent bg-accent/5 font-medium'
+                    : 'border-border bg-surface-alt hover:bg-border/30'
+                }`}
+              >
+                <div>
+                  <span className="text-ink font-semibold">Commandant M. S. Rawat</span>
+                  <span className="text-ink-tertiary ml-1.5 text-[10px]">(Admin · Multi-CP Grid)</span>
+                </div>
+                <span className="font-mono text-[10px] bg-surface px-1.5 py-0.5 rounded border border-border text-ink-secondary">SSB-0001</span>
+              </button>
             </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

@@ -171,9 +171,9 @@ export default function App() {
                 }
               />
 
-              {/* Default fallbacks: Route straight to Screening Workstation if logged in, else Login */}
-              <Route path="/" element={<Navigate to={user ? "/screening" : "/login"} replace />} />
-              <Route path="*" element={<Navigate to={user ? "/screening" : "/login"} replace />} />
+              {/* Default fallbacks: Route straight to role-appropriate initial workstation if logged in, else Login */}
+              <Route path="/" element={<Navigate to={user ? (user.role === 'ANALYST' ? '/analytics' : '/screening') : '/login'} replace />} />
+              <Route path="*" element={<Navigate to={user ? (user.role === 'ANALYST' ? '/analytics' : '/screening') : '/login'} replace />} />
             </Routes>
           </main>
         </div>
