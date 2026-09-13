@@ -86,17 +86,8 @@ class OCREngine:
         except Exception:
             pass
 
-        # Robust synthetic fallback
-        return [
-            "PASSPORT REPUBLIC OF INDIA",
-            "Type P Code IND Passport No K1234567",
-            "Given Name SHUBHAM SURAJ",
-            "Surname SINGH",
-            "Nationality INDIAN Gender M DOB 14/08/1996",
-            "Date of Issue 10/05/2020 Date of Expiry 09/05/2030",
-            "P<INDSINGH<<SHUBHAM<SURAJ<<<<<<<<<<<<<<<<<<<",
-            "K1234567<4IND9608144M3005094<<<<<<<<<<<<<<<04"
-        ]
+        # Return empty list if no text could be extracted by OCR engine
+        return []
 
     def extract_document_data(self, image_np: np.ndarray, image_path: Optional[str] = None) -> Dict[str, Any]:
         """

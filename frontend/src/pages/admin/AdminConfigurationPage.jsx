@@ -1,17 +1,11 @@
-import React from 'react';
 import {
   Sliders,
   Lock,
-  Cpu,
-  ShieldCheck,
-  CheckCircle2,
-  FileCheck,
-  Binary,
-  Layers,
-  Sparkles,
 } from 'lucide-react';
+import { useLanguage } from '../../context/LanguageContext';
 
 export default function AdminConfigurationPage() {
+  const { t } = useLanguage();
   const configSections = [
     {
       title: 'Digital Forensic Inspection Engine',
@@ -133,24 +127,24 @@ export default function AdminConfigurationPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="pb-4 border-b border-slate-800">
-        <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-blue-400 font-semibold mb-1">
+      <div className="pb-4 border-b border-border">
+        <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-accent font-semibold mb-1">
           <Sliders className="w-4 h-4" />
           <span>ALGORITHM PARAMETERS // DETERMINISTIC THRESHOLDS</span>
         </div>
-        <h1 className="text-xl font-bold text-white tracking-tight">
-          Screening Configuration & Thresholds
+        <h1 className="text-xl font-bold text-ink tracking-tight">
+          {t('admin.config_title', 'Screening Configuration & Thresholds')}
         </h1>
-        <p className="text-xs text-slate-400 mt-0.5">
-          Standardized forensic analysis cutoffs, mathematical checksum rules, and biometric matching bounds
+        <p className="text-xs text-ink-secondary mt-0.5">
+          {t('admin.config_subtitle', 'Standardized forensic analysis cutoffs, mathematical checksum rules, and biometric matching bounds')}
         </p>
       </div>
 
       {/* Operational Standard Notice */}
-      <div className="p-3.5 rounded-lg bg-blue-950/40 border border-blue-800/60 text-xs text-blue-200 flex items-start gap-3">
-        <Lock className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
+      <div className="p-3.5 rounded-lg bg-accent/10 border border-accent/30 text-xs text-ink flex items-start gap-3">
+        <Lock className="w-4 h-4 text-accent shrink-0 mt-0.5" />
         <div className="leading-relaxed">
-          <strong className="text-white">Deterministic Parameters Notice: </strong>
+          <strong className="text-ink">Deterministic Parameters Notice: </strong>
           All forensic thresholds and checksum algorithms below are deterministic law-enforcement standards compiled into the screening engine. To ensure evidentiary integrity in border interdictions, parameters cannot be casually modified at runtime without cryptographic command change authorization.
         </div>
       </div>
@@ -158,27 +152,27 @@ export default function AdminConfigurationPage() {
       {/* Configuration Parameter Groups */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {configSections.map((sec) => (
-          <div key={sec.title} className="rounded-lg bg-slate-900 border border-slate-800 p-4 sm:p-5 flex flex-col justify-between">
+          <div key={sec.title} className="rounded-lg bg-surface border border-border p-4 sm:p-5 flex flex-col justify-between">
             <div>
               <div className="mb-3">
-                <h2 className="text-sm font-bold text-white tracking-tight">{sec.title}</h2>
-                <p className="text-[11px] text-slate-400 mt-0.5">{sec.description}</p>
+                <h2 className="text-sm font-bold text-ink tracking-tight">{sec.title}</h2>
+                <p className="text-[11px] text-ink-secondary mt-0.5">{sec.description}</p>
               </div>
 
               <div className="space-y-2.5">
                 {sec.items.map((item) => (
                   <div
                     key={item.label}
-                    className="p-3 rounded bg-slate-950/70 border border-slate-800/80 flex flex-col gap-1"
+                    className="p-3 rounded bg-surface-alt border border-border flex flex-col gap-1"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-200">{item.label}</span>
-                      <span className="font-mono text-xs font-bold text-blue-400 bg-blue-950/60 px-2 py-0.5 rounded border border-blue-800/60">
+                      <span className="text-xs font-semibold text-ink">{item.label}</span>
+                      <span className="font-mono text-xs font-bold text-accent bg-accent/10 px-2 py-0.5 rounded border border-accent/30">
                         {item.value}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-400 leading-snug">{item.detail}</div>
-                    <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 pt-1 mt-0.5 border-t border-slate-800/60">
+                    <div className="text-[11px] text-ink-secondary leading-snug">{item.detail}</div>
+                    <div className="flex items-center justify-between text-[10px] font-mono text-ink-tertiary pt-1 mt-0.5 border-t border-border">
                       <span>TYPE: {item.type}</span>
                       <span className="text-emerald-400 font-semibold">{item.status}</span>
                     </div>

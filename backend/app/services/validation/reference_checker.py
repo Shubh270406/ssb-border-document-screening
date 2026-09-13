@@ -14,14 +14,20 @@ def check_blacklist(db: Session, document_number: str, document_type: str | None
     if not document_number:
         return flags
 
-    clean_num = str(document_number).strip().replace(" ", "").replace("-", "")
+    clean_num = str(document_number).strip().replace(" ", "").replace("-", "").upper()
+    if not clean_num or len(clean_num) < 3 or clean_num == "NOT_DETECTED":
+        return flags
     
     seen_reasons = set()
 
-    # 1. Query ReferenceDocuments (Expanded multi-checkpoint reference registry)
-    ref_matches = db.query(ReferenceDocument).filter(
-        ReferenceDocument.document_number.ilike(f"%{clean_num}%")
-    ).all()
+    # 1. Query ReferenceDocuments (Exact normalized document number match)
+    from sqlalchemy import func
+    ref_query = db.query(ReferenceDocument).filter(
+        func.upper(func.replace(func.replace(ReferenceDocument.document_number, " ", ""), "-", "")) == clean_num
+    )
+    if document_type and document_type not in ["NOT_PROVIDED", "UNKNOWN"]:
+        ref_query = ref_query.filter(ReferenceDocument.document_type == document_type.upper())
+    ref_matches = ref_query.all()
 
     for r_match in ref_matches:
         match_status = str(getattr(r_match, "status", "") or "")
@@ -38,10 +44,13 @@ def check_blacklist(db: Session, document_number: str, document_type: str | None
                     "source": "Reference"
                 })
 
-    # 2. Query BlacklistedDocuments (Direct lookout circular mirror)
-    black_matches = db.query(BlacklistedDocument).filter(
-        BlacklistedDocument.document_number.ilike(f"%{clean_num}%")
-    ).all()
+    # 2. Query BlacklistedDocuments (Exact normalized document number match)
+    black_query = db.query(BlacklistedDocument).filter(
+        func.upper(func.replace(func.replace(BlacklistedDocument.document_number, " ", ""), "-", "")) == clean_num
+    )
+    if document_type and document_type not in ["NOT_PROVIDED", "UNKNOWN"]:
+        black_query = black_query.filter(BlacklistedDocument.document_type == document_type.upper())
+    black_matches = black_query.all()
 
     for match in black_matches:
         black_doc_num = str(getattr(match, "document_number", "") or "")

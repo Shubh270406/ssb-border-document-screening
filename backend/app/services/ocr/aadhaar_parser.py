@@ -31,8 +31,8 @@ class AadhaarParser(BaseDocumentParser):
                 "name": {"value": meta_data.get("name") or "NOT_DETECTED", "confidence": 0.94},
                 "aadhaar_number": {"value": meta_data.get("aadhaar_number") or "NOT_DETECTED", "confidence": 0.97},
                 "dob": {"value": meta_data.get("dob") or "NOT_DETECTED", "confidence": 0.92},
-                "gender": {"value": meta_data.get("gender", "MALE"), "confidence": 0.95},
-                "address": {"value": meta_data.get("address", "New Delhi, India"), "confidence": 0.88}
+                "gender": {"value": meta_data.get("gender") or "NOT_DETECTED", "confidence": 0.95},
+                "address": {"value": meta_data.get("address") or "NOT_DETECTED", "confidence": 0.88}
             }
 
         fields = {

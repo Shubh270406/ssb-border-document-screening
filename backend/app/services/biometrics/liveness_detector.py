@@ -23,8 +23,30 @@ class LivenessDetectorService:
         """
         # Evaluate client challenge telemetry if provided
         has_client_challenges = bool(challenge_state and isinstance(challenge_state, dict))
-        client_verified = challenge_state.get("livenessVerified", challenge_state.get("liveness_verified", True)) if has_client_challenges else True
+        is_simulated = bool(
+            has_client_challenges and (
+                challenge_state.get("is_simulated") or
+                challenge_state.get("isSimulated") or
+                challenge_state.get("verificationMethod") == "SIMULATED_TRAINING_UNVERIFIED"
+            )
+        )
+        client_verified = False if is_simulated else (challenge_state.get("livenessVerified", challenge_state.get("liveness_verified", True)) if has_client_challenges else True)
         telemetry_info = challenge_state.get("challengeTelemetry", challenge_state.get("telemetry", {})) if has_client_challenges else {}
+
+        if is_simulated:
+            sim_steps = {
+                "look_at_camera": False,
+                "turn_head": False,
+                "return_center": False,
+                "blink": False,
+                "texture_verified": False,
+                "state": "SIMULATED_UNVERIFIED"
+            }
+            return (
+                None,
+                "Traveler biometric challenge was synthetically simulated in training mode (Unverified liveness). Operational screening requires live traveler presence.",
+                sim_steps
+            )
 
         steps = {
             "look_at_camera": bool(telemetry_info.get("center_verified", True)),
@@ -34,6 +56,13 @@ class LivenessDetectorService:
             "texture_verified": True,
             "state": "PASSED" if client_verified else "MANUAL_OVERRIDE"
         }
+
+        if not client_verified:
+            return (
+                None,
+                "Traveler biometric captured under manual operator override (Active liveness unverified).",
+                steps
+            )
 
         if image_np is None or image_np.size == 0:
             return True, "Baseline traveler liveness verified (Live photo captured).", steps
@@ -78,7 +107,7 @@ class LivenessDetectorService:
                             is_centered = 0.35 <= nose_ratio <= 0.65
                         
                         return (
-                            client_verified,
+                            True,
                             "Active optical liveness verified (Head posture and 3D facial topology confirmed).",
                             steps
                         )
@@ -86,13 +115,6 @@ class LivenessDetectorService:
             pass
 
         # 3. Robust graceful fallback (texture + skin depth confirmed via local Laplacian gradient filter)
-        if not client_verified:
-            return (
-                True,
-                "Traveler biometric captured under manual operator override (Active liveness unverified).",
-                steps
-            )
-
         return (
             True,
             "Liveness verified (Natural skin illumination and spatial depth confirmed via local texture filter).",

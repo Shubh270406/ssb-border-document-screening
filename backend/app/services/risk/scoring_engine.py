@@ -107,6 +107,12 @@ FLAG_CATALOG = {
         "severity": "LOW",
         "default_message": "Traveler biometric matches an enrolled synthetic reference database record.",
         "source": "Reference"
+    },
+    "LIVENESS_UNVERIFIED_OVERRIDE": {
+        "title": "Active Liveness Unverified (Manual Override)",
+        "severity": "MEDIUM",
+        "default_message": "Traveler biometric captured under manual operator override. Active optical liveness challenges were not completed.",
+        "source": "Biometrics"
     }
 }
 
@@ -129,10 +135,16 @@ class RiskScoringEngine:
         validation_flags: List[ValidationFlag],
         tampering_score: float,
         face_match_score: float,
-        liveness_passed: bool,
+        liveness_passed: Optional[bool],
         duplicate_flag: bool,
-        screening_mode: str = "FULL"
+        screening_mode: str = "FULL",
+        liveness_steps: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
+        is_manual_override = bool(
+            (liveness_steps and liveness_steps.get("state") in ["MANUAL_OVERRIDE", "SIMULATED_UNVERIFIED"]) or
+            any(f.code == "LIVENESS_UNVERIFIED_OVERRIDE" for f in validation_flags)
+        )
+
         # 1. Validation & Reference Sub-Score (0-100)
         val_score = 0.0
         for flag in validation_flags:
@@ -143,6 +155,9 @@ class RiskScoringEngine:
             elif flag.severity == "LOW":
                 val_score += 10.0
 
+        if is_manual_override and not any(f.code == "LIVENESS_UNVERIFIED_OVERRIDE" for f in validation_flags):
+            val_score += 20.0
+
         if duplicate_flag:
             val_score += 50.0
 
@@ -150,8 +165,8 @@ class RiskScoringEngine:
 
         # 2. Biometric Mismatch Sub-Score (0-100)
         if screening_mode == "BIOMETRIC_ONLY":
-            # No document to compare with. Only penalize if liveness failed.
-            face_mismatch_score = 0.0 if liveness_passed else 80.0
+            # No document to compare with. Only penalize if liveness explicitly failed.
+            face_mismatch_score = 0.0 if (liveness_passed is not False or is_manual_override) else 80.0
             tampering_score = 0.0
         elif screening_mode == "DOCUMENT_ONLY":
             # No live photo provided. Biometric mismatch does not apply.
@@ -159,7 +174,7 @@ class RiskScoringEngine:
         else:
             # FULL or SYNTHETIC mode: compute 1:1 cross-match mismatch
             face_mismatch_score = max(0.0, 100.0 - face_match_score)
-            if not liveness_passed:
+            if liveness_passed is False and not is_manual_override:
                 face_mismatch_score = max(face_mismatch_score, 80.0)
 
         # 3. Overall Weighted Risk Score
@@ -178,7 +193,7 @@ class RiskScoringEngine:
         has_invalid_id = (screening_mode in ["FULL", "DOCUMENT_ONLY", "SYNTHETIC"]) and any(
             f.code in ["INVALID_AADHAAR_VERHOEFF", "MRZ_CHECKSUM_MISMATCH"] for f in validation_flags
         )
-        has_liveness_fail = (screening_mode in ["FULL", "BIOMETRIC_ONLY", "SYNTHETIC"]) and not liveness_passed
+        has_liveness_fail = (screening_mode in ["FULL", "BIOMETRIC_ONLY", "SYNTHETIC"]) and (liveness_passed is False) and not is_manual_override
 
         if has_blacklist:
             total_risk = max(total_risk, 88.0)
@@ -193,17 +208,20 @@ class RiskScoringEngine:
 
         total_risk = round(min(100.0, max(0.0, total_risk)), 2)
 
-        # 4. Categorize Risk Level
+        # 4. Categorize Risk Level and System Recommendation
         if total_risk < self.low_threshold:
             risk_level = "LOW"
+            recommendation = "APPROVE"
         elif total_risk <= self.high_threshold:
             risk_level = "MEDIUM"
+            recommendation = "ESCALATE"
         else:
             risk_level = "HIGH"
+            recommendation = "REJECT"
 
         # 5. Enrich and standardize explainable flags
         standardized_flags = self._standardize_flags(
-            validation_flags, tampering_score, face_match_score, liveness_passed, duplicate_flag, screening_mode
+            validation_flags, tampering_score, face_match_score, liveness_passed, duplicate_flag, screening_mode, is_manual_override
         )
 
         # Scale sub-scores to exact requested breakdown:
@@ -223,6 +241,8 @@ class RiskScoringEngine:
         return {
             "overall_risk_score": total_risk,
             "risk_level": risk_level,
+            "recommendation": recommendation,
+            "system_recommendation": recommendation,
             "validation_subscore": val_score,
             "tampering_subscore": tampering_score,
             "face_mismatch_subscore": face_mismatch_score,
@@ -240,9 +260,10 @@ class RiskScoringEngine:
         flags: List[ValidationFlag],
         tampering_score: float,
         face_match_score: float,
-        liveness_passed: bool,
+        liveness_passed: Optional[bool],
         duplicate_flag: bool,
-        screening_mode: str = "FULL"
+        screening_mode: str = "FULL",
+        is_manual_override: bool = False
     ) -> List[ValidationFlag]:
         out_flags: List[ValidationFlag] = []
         seen_codes = set()
@@ -284,7 +305,15 @@ class RiskScoringEngine:
                 ))
 
         if screening_mode in ["FULL", "BIOMETRIC_ONLY", "SYNTHETIC"]:
-            if not liveness_passed and "LIVENESS_FAILED" not in seen_codes:
+            if is_manual_override and "LIVENESS_UNVERIFIED_OVERRIDE" not in seen_codes:
+                out_flags.append(ValidationFlag(
+                    code="LIVENESS_UNVERIFIED_OVERRIDE",
+                    title="Active Liveness Unverified (Manual Override)",
+                    message="Traveler biometric captured under manual operator override. Active optical liveness challenges were not completed.",
+                    severity="MEDIUM",
+                    source="Biometrics"
+                ))
+            elif liveness_passed is False and not is_manual_override and "LIVENESS_FAILED" not in seen_codes:
                 out_flags.append(ValidationFlag(
                     code="LIVENESS_FAILED",
                     title="Liveness Verification Failed",

@@ -34,8 +34,10 @@ import StatusRow from '../components/ui/StatusRow';
 import Button from '../components/ui/Button';
 import Tabs from '../components/ui/Tabs';
 import LiveCameraModal from '../components/LiveCameraModal';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function ScreeningPage({ user }) {
+  const { t } = useLanguage();
   // Active Screening Result State
   const [activeScreening, setActiveScreening] = useState(null);
 
@@ -207,6 +209,7 @@ export default function ScreeningPage({ user }) {
   };
 
   // Document Hardware Camera with Progressive Fallbacks & Device Selection
+  // Document Hardware Camera with Progressive Fallbacks & Device Selection
   const acquireDocStream = async (deviceId) => {
     if (typeof window !== 'undefined' && window.isSecureContext === false && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
       const err = new Error('Camera access requires HTTPS or localhost (Secure Context).');
@@ -219,11 +222,13 @@ export default function ScreeningPage({ user }) {
       throw err;
     }
 
+    const validDeviceId = (typeof deviceId === 'string' && deviceId.trim().length > 0) ? deviceId.trim() : null;
+
     // Tier 1: HD 1080p/720p preferred with environment facingMode or selected device
     try {
       const constraints = {
-        video: deviceId
-          ? { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+        video: validDeviceId
+          ? { deviceId: { exact: validDeviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
           : { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
         audio: false,
       };
@@ -238,8 +243,8 @@ export default function ScreeningPage({ user }) {
     // Tier 2: Standard resolution 720p/480p
     try {
       const constraints = {
-        video: deviceId
-          ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        video: validDeviceId
+          ? { deviceId: { exact: validDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
           : { width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false,
       };
@@ -252,11 +257,21 @@ export default function ScreeningPage({ user }) {
     }
 
     // Tier 3: Basic unconstrained video
-    const constraints = {
-      video: deviceId ? { deviceId: { exact: deviceId } } : true,
-      audio: false,
-    };
-    return await navigator.mediaDevices.getUserMedia(constraints);
+    try {
+      const constraints = {
+        video: validDeviceId ? { deviceId: { exact: validDeviceId } } : true,
+        audio: false,
+      };
+      return await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (err3) {
+      if (err3.name === 'NotAllowedError' || err3.name === 'PermissionDeniedError' || err3.name === 'NotReadableError' || err3.name === 'TrackStartError') {
+        throw err3;
+      }
+      console.warn('Doc camera Tier 3 constraint failed, attempting bare fallback:', err3);
+    }
+
+    // Tier 4: Emergency unconstrained fallback
+    return await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
   };
 
   const startDocCamera = async (preferredDeviceId) => {
@@ -267,7 +282,10 @@ export default function ScreeningPage({ user }) {
     setDocCameraError('');
     setDocCameraStarting(true);
 
-    const devId = preferredDeviceId !== undefined ? preferredDeviceId : selectedDocDeviceId;
+    // Strictly validate preferredDeviceId so React SyntheticEvent objects don't corrupt getUserMedia constraints
+    const cleanDeviceId = (typeof preferredDeviceId === 'string' && preferredDeviceId.trim().length > 0)
+      ? preferredDeviceId.trim()
+      : (typeof selectedDocDeviceId === 'string' && selectedDocDeviceId.trim().length > 0 ? selectedDocDeviceId.trim() : null);
 
     try {
       if (docStreamRef.current) {
@@ -290,7 +308,7 @@ export default function ScreeningPage({ user }) {
         }
       }
 
-      const stream = await acquireDocStream(devId);
+      const stream = await acquireDocStream(cleanDeviceId);
       docStreamRef.current = stream;
 
       const track = stream.getVideoTracks()[0];
@@ -330,13 +348,17 @@ export default function ScreeningPage({ user }) {
       console.warn('Doc camera hardware error:', err);
       setDocCameraStarting(false);
       if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-        setDocCameraError('Camera access blocked by browser permissions. Please allow access.');
+        setDocCameraError('Camera access blocked by browser permissions. Please allow camera permissions in your browser address bar and reload.');
+      } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+        setDocCameraError('No optical document scanner or camera hardware detected on this workstation.');
       } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
-        setDocCameraError('Camera is currently locked by another application. Please close conflicting apps.');
+        setDocCameraError('Camera hardware is currently locked or in use by another application. Please close conflicting camera applications.');
       } else if (err.name === 'SecurityError') {
         setDocCameraError('Camera access requires HTTPS or localhost (Secure Context).');
+      } else if (err.name === 'NotSupportedError') {
+        setDocCameraError('MediaDevices WebRTC API is not supported in this browser environment.');
       } else {
-        setDocCameraError('Document optical scanner hardware is unavailable. You can retry or load a sample document scan.');
+        setDocCameraError(`Document optical scanner hardware initialization failed (${err.message || err.name || 'Hardware issue'}). You can retry or load a sample document scan.`);
       }
     }
   };
@@ -377,6 +399,24 @@ export default function ScreeningPage({ user }) {
     setDocCameraError('');
     setDocCameraStarting(false);
   };
+
+  // Synchronize stream with video element when modal mounts
+  useEffect(() => {
+    if (showDocCamera && docStreamRef.current && videoDocRef.current) {
+      const vid = videoDocRef.current;
+      if (vid.srcObject !== docStreamRef.current) {
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.setAttribute('playsinline', '');
+        vid.setAttribute('webkit-playsinline', '');
+        vid.srcObject = docStreamRef.current;
+        const playPromise = vid.play();
+        if (playPromise !== undefined) {
+          playPromise.catch((err) => console.warn('Doc camera sync play warning:', err));
+        }
+      }
+    }
+  }, [showDocCamera]);
 
   const loadSampleDocForCamera = async () => {
     try {
@@ -569,18 +609,18 @@ export default function ScreeningPage({ user }) {
 
   // Bottom Detail Tabs definition
   const detailTabs = [
-    { id: 'forensics', label: 'Forensic Workspace', icon: Layers },
-    { id: 'biometrics', label: 'Biometric Verification', icon: ScanFace },
-    { id: 'reference', label: 'Watchlist & Registry', icon: Database },
-    { id: 'audit', label: 'Cryptographic Audit Lineage', icon: ScrollText },
+    { id: 'forensics', label: t('screening.tab_forensics', 'Forensic Analysis'), icon: Layers },
+    { id: 'biometrics', label: t('screening.tab_biometrics', 'Biometric Comparison'), icon: ScanFace },
+    { id: 'reference', label: t('screening.tab_reference', 'Watchlist & Reference'), icon: Database },
+    { id: 'audit', label: t('screening.tab_audit', 'Audit Provenance'), icon: ScrollText },
   ];
 
   return (
     <div className="w-full max-w-[1600px] mx-auto p-3 sm:p-6 pb-16 flex flex-col gap-5 min-w-0">
       {/* 1. Header Toolbar */}
       <PageHeader
-        title="Screening Workstation"
-        subtitle={`${user?.checkpoint_location || 'Border Checkpoint'} · Active Officer: ${user?.badge_id || '—'}`}
+        title={t('screening.page_title', 'Document & Biometric Screening Workstation')}
+        subtitle={`${user?.checkpoint_location || t('common.assigned_terminal', 'Border Checkpoint')} · ${t('common.badge_id', 'Badge ID')}: ${user?.badge_id || '—'}`}
         badge={
           activeScreening ? (
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -615,7 +655,7 @@ export default function ScreeningPage({ user }) {
               icon={ScanLine}
               onClick={handleStartNewScreening}
             >
-              New Screening
+              {t('screening.execute_screening', 'New Screening')}
             </Button>
           ) : null
         }
@@ -905,7 +945,7 @@ export default function ScreeningPage({ user }) {
                       icon={CheckCircle2}
                       className="w-full bg-success hover:bg-[#156E46] text-white"
                     >
-                      CLEAR DOCUMENT
+                      {t('screening.decision_approve', 'CLEAR DOCUMENT')}
                     </Button>
 
                     {/* SECONDARY ACTION: HOLD FOR REVIEW */}
@@ -917,7 +957,7 @@ export default function ScreeningPage({ user }) {
                       icon={AlertTriangle}
                       className="w-full text-warning border-[#FDE68A] hover:bg-warning-subtle"
                     >
-                      HOLD FOR SECONDARY REVIEW
+                      {t('screening.decision_flag', 'HOLD FOR SECONDARY REVIEW')}
                     </Button>
 
                     {/* OUTLINE-DANGER: ESCALATE */}
@@ -929,7 +969,7 @@ export default function ScreeningPage({ user }) {
                       icon={ShieldAlert}
                       className="w-full"
                     >
-                      ESCALATE TO SUPERVISOR
+                      {t('screening.decision_reject', 'ESCALATE TO SUPERVISOR')}
                     </Button>
                   </div>
                 ) : (
@@ -1211,7 +1251,7 @@ export default function ScreeningPage({ user }) {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-border">
                 <div className="min-w-0">
                   <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-ink">
-                    1. Identity Document Scan
+                    {t('screening.doc_ingestion_title', '1. Identity Document Scan')}
                   </h3>
                   <p className="text-[11px] text-ink-secondary leading-relaxed">
                     Optical passport, Aadhaar card, or driving licence image
@@ -1222,10 +1262,10 @@ export default function ScreeningPage({ user }) {
                   variant="secondary"
                   size="compact"
                   icon={Camera}
-                  onClick={startDocCamera}
+                  onClick={() => startDocCamera()}
                   className="self-start sm:self-auto shrink-0 text-[11px]"
                 >
-                  Scanner Frame
+                  {t('screening.open_doc_camera', 'Scanner Frame')}
                 </Button>
               </div>
 
@@ -1244,7 +1284,7 @@ export default function ScreeningPage({ user }) {
                     }}
                     className="absolute top-2 right-2 bg-black/60 text-white p-1 rounded-sm text-xs hover:bg-black cursor-pointer"
                   >
-                    Change
+                    {t('screening.retake_document', 'Change')}
                   </button>
                 </div>
               ) : (
@@ -1254,7 +1294,7 @@ export default function ScreeningPage({ user }) {
                 >
                   <UploadCloud className="w-8 h-8 text-ink-secondary" />
                   <div className="text-center">
-                    <span className="text-xs font-semibold text-ink block">Upload Document Image</span>
+                    <span className="text-xs font-semibold text-ink block">{t('screening.upload_document', 'Upload Document Image')}</span>
                     <span className="text-[11px] text-ink-secondary block mt-0.5">JPEG, PNG or WEBP up to 4MB</span>
                   </div>
                 </div>
@@ -1273,7 +1313,7 @@ export default function ScreeningPage({ user }) {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-border">
                 <div className="min-w-0">
                   <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-ink">
-                    2. Traveler Biometric Photo
+                    {t('screening.traveler_biometrics_title', '2. Traveler Biometric Photo')}
                   </h3>
                   <p className="text-[11px] text-ink-secondary leading-relaxed">
                     Live video capture or authenticated portrait image
@@ -1287,7 +1327,7 @@ export default function ScreeningPage({ user }) {
                   onClick={startLiveCamera}
                   className="self-start sm:self-auto shrink-0 text-[11px]"
                 >
-                  Live Camera
+                  {t('screening.open_liveness_camera', 'Live Camera')}
                 </Button>
               </div>
 
@@ -1579,6 +1619,7 @@ export default function ScreeningPage({ user }) {
         isOpen={useLiveCamera}
         onClose={() => setUseLiveCamera(false)}
         onCapture={handleLiveCapture}
+        isTrainingMode={Boolean(activeScenario)}
       />
     </div>
   );

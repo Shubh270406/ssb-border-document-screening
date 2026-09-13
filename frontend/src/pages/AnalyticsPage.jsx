@@ -6,8 +6,10 @@ import { getAuditLogs, getCheckpoints } from '../services/api';
 import PageHeader from '../components/PageHeader';
 import Button from '../components/ui/Button';
 import Panel from '../components/ui/Panel';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function AnalyticsPage() {
+  const { t } = useLanguage();
   const [logs, setLogs] = useState([]);
   const [checkpoints, setCheckpoints] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -31,50 +33,63 @@ export default function AnalyticsPage() {
     loadData();
   }, [loadData]);
 
-  const total = logs.length;
-  const lowRiskCount = logs.filter((l) => l.risk_level === 'LOW').length;
-  const medRiskCount = logs.filter((l) => l.risk_level === 'MEDIUM').length;
-  const highRiskCount = logs.filter((l) => l.risk_level === 'HIGH').length;
+  const [provenanceFilter, setProvenanceFilter] = useState('OPERATIONAL');
+
+  const filteredLogs = React.useMemo(() => {
+    return logs.filter((l) => {
+      const isSynthetic = l.is_synthetic === true || l.source_type === 'SYNTHETIC';
+      if (provenanceFilter === 'OPERATIONAL') return !isSynthetic;
+      if (provenanceFilter === 'SYNTHETIC') return isSynthetic;
+      return true;
+    });
+  }, [logs, provenanceFilter]);
+
+  const total = filteredLogs.length;
+  const lowRiskCount = filteredLogs.filter((l) => l.risk_level === 'LOW').length;
+  const medRiskCount = filteredLogs.filter((l) => l.risk_level === 'MEDIUM').length;
+  const highRiskCount = filteredLogs.filter((l) => l.risk_level === 'HIGH').length;
 
   const lowPct = total > 0 ? ((lowRiskCount / total) * 100).toFixed(1) : '0.0';
   const medPct = total > 0 ? ((medRiskCount / total) * 100).toFixed(1) : '0.0';
   const highPct = total > 0 ? ((highRiskCount / total) * 100).toFixed(1) : '0.0';
 
-  const approvedCount = logs.filter((l) => l.officer_decision === 'APPROVED' || l.officer_decision === 'APPROVE').length;
-  const escalatedCount = logs.filter((l) => l.officer_decision === 'ESCALATED' || l.officer_decision === 'ESCALATE').length;
-  const rejectedCount = logs.filter((l) => l.officer_decision === 'REJECTED' || l.officer_decision === 'REJECT').length;
+  const approvedCount = filteredLogs.filter((l) => l.officer_decision === 'APPROVED' || l.officer_decision === 'APPROVE').length;
+  const escalatedCount = filteredLogs.filter((l) => l.officer_decision === 'ESCALATED' || l.officer_decision === 'ESCALATE').length;
+  const rejectedCount = filteredLogs.filter((l) => l.officer_decision === 'REJECTED' || l.officer_decision === 'REJECT').length;
 
   const appPct = total > 0 ? ((approvedCount / total) * 100).toFixed(1) : '0.0';
   const escPct = total > 0 ? ((escalatedCount / total) * 100).toFixed(1) : '0.0';
   const rejPct = total > 0 ? ((rejectedCount / total) * 100).toFixed(1) : '0.0';
 
   // Latency calculation from real processing_time_ms
-  const validTimes = logs.filter((l) => l.processing_time_ms && l.processing_time_ms > 0).map((l) => l.processing_time_ms);
+  const validTimes = filteredLogs.filter((l) => l.processing_time_ms && l.processing_time_ms > 0).map((l) => l.processing_time_ms);
   const avgProcessingTime = validTimes.length > 0
     ? (validTimes.reduce((a, b) => a + b, 0) / validTimes.length).toFixed(0)
     : '0';
 
   // Anomaly drivers
-  const tamperingAnomalies = logs.filter((l) => (l.tampering_score || 0) >= 50).length;
-  const faceAnomalies = logs.filter((l) => (l.face_match_score || 0) < 70).length;
-  const watchlistHits = logs.filter((l) => {
+  const tamperingAnomalies = filteredLogs.filter((l) => (l.tampering_score || 0) >= 50).length;
+  const faceAnomalies = filteredLogs.filter(
+    (l) => l.screening_mode !== 'DOCUMENT_ONLY' && (l.face_match_score !== null && l.face_match_score !== undefined) && l.face_match_score < 70
+  ).length;
+  const watchlistHits = filteredLogs.filter((l) => {
     const flags = l.validation_flags_json || [];
     return flags.some((f) => f.code?.includes('BLACKLIST') || f.code?.includes('WATCHLIST'));
   }).length;
-  const checksumAnomalies = logs.filter((l) => {
+  const checksumAnomalies = filteredLogs.filter((l) => {
     const flags = l.validation_flags_json || [];
     return flags.some((f) => f.code?.includes('CHECKSUM') || f.code?.includes('MRZ'));
   }).length;
 
   // Document types breakdown
-  const passportCount = logs.filter((l) => l.document_type === 'PASSPORT').length;
-  const aadhaarCount = logs.filter((l) => l.document_type === 'AADHAAR').length;
-  const dlCount = logs.filter((l) => l.document_type === 'DRIVING_LICENCE').length;
+  const passportCount = filteredLogs.filter((l) => l.document_type === 'PASSPORT').length;
+  const aadhaarCount = filteredLogs.filter((l) => l.document_type === 'AADHAAR').length;
+  const dlCount = filteredLogs.filter((l) => l.document_type === 'DRIVING_LICENCE').length;
   const otherDocCount = Math.max(0, total - (passportCount + aadhaarCount + dlCount));
 
   // Checkpoint distribution
   const cpCounts = checkpoints.map((cp) => {
-    const count = logs.filter(
+    const count = filteredLogs.filter(
       (l) =>
         l.checkpoint_location?.toLowerCase().includes(cp.name?.toLowerCase()) ||
         l.checkpoint_id === cp.id
@@ -86,18 +101,55 @@ export default function AnalyticsPage() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto min-w-0">
       <PageHeader
-        title="Institutional Screening Analytics"
-        subtitle="Operational security performance indicators, anomaly distribution, and checkpoint operational trends"
+        title={t('analytics.title', 'Institutional Screening Analytics')}
+        subtitle={t('analytics.subtitle', 'Operational security performance indicators, anomaly distribution, and checkpoint operational trends')}
         actions={
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={RefreshCw}
-            loading={loading}
-            onClick={loadData}
-          >
-            Refresh Analytics
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-md shadow-sm border border-border bg-surface p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setProvenanceFilter('OPERATIONAL')}
+                className={`px-2.5 py-1 rounded font-medium text-[11px] transition-colors ${
+                  provenanceFilter === 'OPERATIONAL'
+                    ? 'bg-brand text-white font-semibold'
+                    : 'text-ink-secondary hover:text-ink'
+                }`}
+              >
+                OPERATIONAL
+              </button>
+              <button
+                type="button"
+                onClick={() => setProvenanceFilter('SYNTHETIC')}
+                className={`px-2.5 py-1 rounded font-medium text-[11px] transition-colors ${
+                  provenanceFilter === 'SYNTHETIC'
+                    ? 'bg-purple-700 text-white font-semibold'
+                    : 'text-ink-secondary hover:text-ink'
+                }`}
+              >
+                SYNTHETIC
+              </button>
+              <button
+                type="button"
+                onClick={() => setProvenanceFilter('ALL')}
+                className={`px-2.5 py-1 rounded font-medium text-[11px] transition-colors ${
+                  provenanceFilter === 'ALL'
+                    ? 'bg-surface-alt border border-border text-ink font-semibold'
+                    : 'text-ink-secondary hover:text-ink'
+                }`}
+              >
+                ALL ({logs.length})
+              </button>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={RefreshCw}
+              loading={loading}
+              onClick={loadData}
+            >
+              {t('common.refresh', 'Refresh')}
+            </Button>
+          </div>
         }
       />
 
@@ -106,7 +158,7 @@ export default function AnalyticsPage() {
         {/* Total Screenings */}
         <Panel variant="bordered" density="compact" className="bg-surface">
           <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider mb-1">
-            Total Screenings
+            {t('analytics.total_screenings', 'Total Screenings')}
           </div>
           <div className="font-mono text-2xl font-bold text-ink tracking-tight">
             {logs.length}
@@ -120,7 +172,7 @@ export default function AnalyticsPage() {
         {/* Clean Clearance Rate */}
         <Panel variant="bordered" density="compact" className="bg-surface">
           <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider mb-1">
-            Clearance Rate
+            {t('analytics.clearance_rate', 'Clearance Rate')}
           </div>
           <div className="font-mono text-2xl font-bold text-success tracking-tight">
             {appPct}%
@@ -133,7 +185,7 @@ export default function AnalyticsPage() {
         {/* Flagged for Review */}
         <Panel variant="bordered" density="compact" className="bg-surface">
           <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider mb-1">
-            Secondary Inspection
+            {t('dashboard.secondary_inspections', 'Secondary Inspection')}
           </div>
           <div className="font-mono text-2xl font-bold text-warning tracking-tight">
             {rejectedCount}
@@ -146,7 +198,7 @@ export default function AnalyticsPage() {
         {/* Escalated */}
         <Panel variant="bordered" density="compact" className="bg-surface">
           <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider mb-1">
-            Supervisor Escalated
+            {t('dashboard.command_escalations', 'Supervisor Escalated')}
           </div>
           <div className="font-mono text-2xl font-bold text-danger tracking-tight">
             {escalatedCount}
@@ -177,7 +229,7 @@ export default function AnalyticsPage() {
           variant="bordered"
           density="normal"
           className="bg-surface"
-          title="Security Anomaly Distribution"
+          title={t('analytics.fraud_typology', 'Security Anomaly Distribution')}
           subtitle="Breakdown of specific forensic and verification triggers observed in transaction history"
         >
           <div className="flex flex-col gap-3">
@@ -190,7 +242,7 @@ export default function AnalyticsPage() {
               <div className="w-full h-2 bg-surface-alt border border-border rounded-full overflow-hidden">
                 <div
                   className="h-full bg-danger rounded-full transition-all duration-300"
-                  style={{ width: `${Math.min(100, (tamperingAnomalies / total) * 100)}%` }}
+                  style={{ width: `${total > 0 ? Math.min(100, (tamperingAnomalies / total) * 100) : 0}%` }}
                 />
               </div>
             </div>
@@ -204,7 +256,7 @@ export default function AnalyticsPage() {
               <div className="w-full h-2 bg-surface-alt border border-border rounded-full overflow-hidden">
                 <div
                   className="h-full bg-warning rounded-full transition-all duration-300"
-                  style={{ width: `${Math.min(100, (faceAnomalies / total) * 100)}%` }}
+                  style={{ width: `${total > 0 ? Math.min(100, (faceAnomalies / total) * 100) : 0}%` }}
                 />
               </div>
             </div>
@@ -218,7 +270,7 @@ export default function AnalyticsPage() {
               <div className="w-full h-2 bg-surface-alt border border-border rounded-full overflow-hidden">
                 <div
                   className="h-full bg-red-700 rounded-full transition-all duration-300"
-                  style={{ width: `${Math.min(100, (watchlistHits / total) * 100)}%` }}
+                  style={{ width: `${total > 0 ? Math.min(100, (watchlistHits / total) * 100) : 0}%` }}
                 />
               </div>
             </div>
@@ -232,7 +284,7 @@ export default function AnalyticsPage() {
               <div className="w-full h-2 bg-surface-alt border border-border rounded-full overflow-hidden">
                 <div
                   className="h-full bg-amber-500 rounded-full transition-all duration-300"
-                  style={{ width: `${Math.min(100, (checksumAnomalies / total) * 100)}%` }}
+                  style={{ width: `${total > 0 ? Math.min(100, (checksumAnomalies / total) * 100) : 0}%` }}
                 />
               </div>
             </div>
@@ -244,7 +296,7 @@ export default function AnalyticsPage() {
           variant="bordered"
           density="normal"
           className="bg-surface"
-          title="Checkpoint Operational Throughput"
+          title={t('station.overview_title', 'Checkpoint Operational Throughput')}
           subtitle="Screening volume distributed across border terminal deployment units"
         >
           <div className="flex flex-col gap-3">
@@ -289,25 +341,25 @@ export default function AnalyticsPage() {
             <div className="p-3 bg-surface-alt border border-border rounded">
               <div className="text-[10px] font-bold text-ink-tertiary uppercase mb-0.5">Passport</div>
               <div className="font-mono text-lg font-bold text-ink">{passportCount}</div>
-              <div className="text-[10px] text-ink-tertiary">{((passportCount / total) * 100).toFixed(0)}%</div>
+              <div className="text-[10px] text-ink-tertiary">{total > 0 ? ((passportCount / total) * 100).toFixed(0) : '0'}%</div>
             </div>
 
             <div className="p-3 bg-surface-alt border border-border rounded">
               <div className="text-[10px] font-bold text-ink-tertiary uppercase mb-0.5">Aadhaar</div>
               <div className="font-mono text-lg font-bold text-ink">{aadhaarCount}</div>
-              <div className="text-[10px] text-ink-tertiary">{((aadhaarCount / total) * 100).toFixed(0)}%</div>
+              <div className="text-[10px] text-ink-tertiary">{total > 0 ? ((aadhaarCount / total) * 100).toFixed(0) : '0'}%</div>
             </div>
 
             <div className="p-3 bg-surface-alt border border-border rounded">
               <div className="text-[10px] font-bold text-ink-tertiary uppercase mb-0.5">Driving Lic.</div>
               <div className="font-mono text-lg font-bold text-ink">{dlCount}</div>
-              <div className="text-[10px] text-ink-tertiary">{((dlCount / total) * 100).toFixed(0)}%</div>
+              <div className="text-[10px] text-ink-tertiary">{total > 0 ? ((dlCount / total) * 100).toFixed(0) : '0'}%</div>
             </div>
 
             <div className="p-3 bg-surface-alt border border-border rounded">
               <div className="text-[10px] font-bold text-ink-tertiary uppercase mb-0.5">Other / Voter</div>
               <div className="font-mono text-lg font-bold text-ink">{otherDocCount}</div>
-              <div className="text-[10px] text-ink-tertiary">{((otherDocCount / total) * 100).toFixed(0)}%</div>
+              <div className="text-[10px] text-ink-tertiary">{total > 0 ? ((otherDocCount / total) * 100).toFixed(0) : '0'}%</div>
             </div>
           </div>
 
@@ -322,13 +374,13 @@ export default function AnalyticsPage() {
           variant="bordered"
           density="normal"
           className="bg-surface"
-          title="Risk Level Tiering"
+          title={t('analytics.risk_distribution', 'Risk Classification Distribution')}
           subtitle="Tri-tier institutional categorization across active shift records"
         >
           <div className="flex flex-col gap-3">
             <div>
               <div className="flex justify-between text-xs mb-1">
-                <span className="font-medium text-success">Low Risk (Score &lt; 30)</span>
+                <span className="font-medium text-success">{t('screening.risk_low', 'Low Risk')} (Score &lt; 30)</span>
                 <span className="font-mono font-bold text-success">{lowRiskCount} ({lowPct}%)</span>
               </div>
               <div className="w-full h-2 bg-surface-alt border border-border rounded-full overflow-hidden">
@@ -338,7 +390,7 @@ export default function AnalyticsPage() {
 
             <div>
               <div className="flex justify-between text-xs mb-1">
-                <span className="font-medium text-warning">Medium Risk (Score 30 - 64)</span>
+                <span className="font-medium text-warning">{t('screening.risk_medium', 'Medium Risk')} (Score 30 - 64)</span>
                 <span className="font-mono font-bold text-warning">{medRiskCount} ({medPct}%)</span>
               </div>
               <div className="w-full h-2 bg-surface-alt border border-border rounded-full overflow-hidden">
@@ -348,7 +400,7 @@ export default function AnalyticsPage() {
 
             <div>
               <div className="flex justify-between text-xs mb-1">
-                <span className="font-medium text-danger">High Risk (Score &ge; 65)</span>
+                <span className="font-medium text-danger">{t('screening.risk_high', 'High Risk')} (Score &ge; 65)</span>
                 <span className="font-mono font-bold text-danger">{highRiskCount} ({highPct}%)</span>
               </div>
               <div className="w-full h-2 bg-surface-alt border border-border rounded-full overflow-hidden">

@@ -12,8 +12,10 @@ import WorkstationTable from '../components/ui/WorkstationTable';
 import StatusBadge from '../components/ui/StatusBadge';
 import Drawer from '../components/ui/Drawer';
 import Button from '../components/ui/Button';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function ReviewsQueuePage() {
+  const { t } = useLanguage();
   const [logs, setLogs] = useState([]);
   const [checkpoints, setCheckpoints] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -58,14 +60,16 @@ export default function ReviewsQueuePage() {
   };
 
   const isLogSynthetic = (log) => {
+    if (log.is_synthetic === true) return true;
+    if (log.source_type === 'SYNTHETIC') return true;
+    if (log.source_type === 'OPERATIONAL') return false;
     return (
       log.pipeline_version?.includes('SYNTHETIC') ||
       log.raw_document_image_path?.includes('sample_') ||
       (log.validation_flags_json || []).some(
         (f) =>
           f.code?.includes('SYNTHETIC') ||
-          f.code?.includes('BENCHMARK') ||
-          f.code?.includes('REFERENCE_MATCH')
+          f.code?.includes('BENCHMARK')
       )
     );
   };
@@ -75,7 +79,9 @@ export default function ReviewsQueuePage() {
     if (flags.length > 0 && flags[0]?.human_explanation) return flags[0].human_explanation;
     if (flags.length > 0 && flags[0]?.message) return flags[0].message;
     if (log.tampering_score >= 50) return `Forensic tamper anomaly (${Math.round(log.tampering_score)}/100)`;
-    if (log.face_match_score < 70) return `Biometric delta (${Math.round(log.face_match_score)}% similarity)`;
+    if (log.screening_mode !== 'DOCUMENT_ONLY' && log.face_match_score !== null && log.face_match_score !== undefined && log.face_match_score < 70) {
+      return `Biometric delta (${Math.round(log.face_match_score)}% similarity)`;
+    }
     if (log.risk_level === 'HIGH') return 'Multi-signal risk threshold exceeded';
     return 'Standard verification routine';
   };
@@ -134,7 +140,7 @@ export default function ReviewsQueuePage() {
   const columns = [
     {
       key: 'id',
-      label: 'CASE ID',
+      label: t('review.col_case_id', 'CASE ID'),
       render: (log) => (
         <span className="font-mono-code font-semibold text-accent">
           {log.id.slice(0, 10)}…
@@ -143,7 +149,7 @@ export default function ReviewsQueuePage() {
     },
     {
       key: 'provenance',
-      label: 'SOURCE',
+      label: t('audit.col_provenance', 'SOURCE'),
       render: (log) => {
         const isSynth = isLogSynthetic(log);
         return (
@@ -161,7 +167,7 @@ export default function ReviewsQueuePage() {
     },
     {
       key: 'timestamp',
-      label: 'TIME',
+      label: t('common.time', 'TIME'),
       render: (log) => (
         <span className="font-mono-code text-ink-secondary text-[11px]">
           {log.timestamp ? new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}
@@ -170,7 +176,7 @@ export default function ReviewsQueuePage() {
     },
     {
       key: 'document',
-      label: 'DOCUMENT',
+      label: t('screening.doc_number', 'DOCUMENT'),
       render: (log) => (
         <div className="flex items-center gap-1.5">
           <span className="text-[10px] font-semibold tracking-wider uppercase px-1.5 py-0.2 bg-surface-alt border border-border text-ink rounded-sm">
@@ -184,7 +190,7 @@ export default function ReviewsQueuePage() {
     },
     {
       key: 'traveler',
-      label: 'TRAVELER',
+      label: t('screening.holder_name', 'TRAVELER'),
       render: (log) => (
         <span className="font-medium text-ink">
           {log.holder_name || log.extracted_data_json?.name?.value || 'TRAVELER'}
@@ -193,7 +199,7 @@ export default function ReviewsQueuePage() {
     },
     {
       key: 'risk',
-      label: 'RISK',
+      label: t('audit.col_risk_level', 'RISK'),
       render: (log) => (
         <StatusBadge
           status={log.risk_level || 'LOW'}
@@ -204,7 +210,7 @@ export default function ReviewsQueuePage() {
     },
     {
       key: 'reason',
-      label: 'PRIMARY FLAG',
+      label: t('review.col_flags', 'PRIMARY FLAG'),
       render: (log) => {
         const r = getPrimaryReason(log);
         const isHigh = log.risk_level === 'HIGH';
@@ -217,7 +223,7 @@ export default function ReviewsQueuePage() {
     },
     {
       key: 'status',
-      label: 'STATUS',
+      label: t('common.status', 'STATUS'),
       render: (log) => {
         const dec = log.officer_decision || 'PENDING';
         return <StatusBadge status={dec} size="compact" />;
@@ -225,7 +231,7 @@ export default function ReviewsQueuePage() {
     },
     {
       key: 'officer_id',
-      label: 'OFFICER',
+      label: t('review.col_officer', 'OFFICER'),
       render: (log) => (
         <span className="font-mono-code text-ink-secondary text-[11px]">
           {log.officer_id || '—'}
@@ -234,7 +240,7 @@ export default function ReviewsQueuePage() {
     },
     {
       key: 'action',
-      label: 'ACTION',
+      label: t('common.actions', 'ACTION'),
       align: 'right',
       render: (log) => (
         <Link
@@ -242,7 +248,7 @@ export default function ReviewsQueuePage() {
           onClick={(e) => e.stopPropagation()}
           className="inline-flex items-center gap-1 px-2 py-1 bg-surface-alt hover:bg-accent-subtle text-ink hover:text-accent border border-border rounded-sm text-[11px] font-semibold transition-colors"
         >
-          <span>Examine</span>
+          <span>{t('review.examine', 'Examine')}</span>
           <ArrowRight className="w-3 h-3" />
         </Link>
       ),
@@ -252,8 +258,8 @@ export default function ReviewsQueuePage() {
   return (
     <div className="max-w-[1600px] mx-auto p-4 sm:p-6 pb-16 flex flex-col gap-5">
       <PageHeader
-        title="Review Queue"
-        subtitle="Secondary adjudication queue for flagged identity credentials and anomaly investigations"
+        title={t('review.queue_title', 'Review Queue')}
+        subtitle={t('review.queue_subtitle', 'Secondary adjudication queue for flagged identity credentials and anomaly investigations')}
         actions={
           <div className="flex items-center gap-2">
             <Button
@@ -262,11 +268,11 @@ export default function ReviewsQueuePage() {
               icon={RefreshCw}
               onClick={loadData}
             >
-              Refresh
+              {t('common.refresh', 'Refresh')}
             </Button>
             <Link to="/screening">
               <Button variant="primary" size="compact" icon={ScanLine}>
-                + New Screening
+                {t('review.new_screening', '+ New Screening')}
               </Button>
             </Link>
           </div>
@@ -277,37 +283,37 @@ export default function ReviewsQueuePage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-surface border border-border rounded p-4">
         <div>
           <span className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
-            Flagged Cases In Queue
+            {t('review.flagged_cases', 'Flagged Cases In Queue')}
           </span>
           <div className="font-mono-code text-2xl font-bold text-ink mt-0.5 tabular-nums">
             {flaggedCount}
           </div>
           <span className="text-[11px] text-ink-secondary block mt-0.5">
-            Require secondary examination
+            {t('review.require_secondary', 'Require secondary examination')}
           </span>
         </div>
 
         <div>
           <span className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
-            High-Risk Violations
+            {t('review.high_risk_violations', 'High-Risk Violations')}
           </span>
           <div className="font-mono-code text-2xl font-bold text-danger mt-0.5 tabular-nums">
             {highRiskCount}
           </div>
           <span className="text-[11px] text-ink-secondary block mt-0.5">
-            Tampering, face delta, or blacklist hits
+            {t('review.high_risk_desc', 'Tampering, face delta, or blacklist hits')}
           </span>
         </div>
 
         <div>
           <span className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
-            Supervisor Escalations
+            {t('review.supervisor_escalations', 'Supervisor Escalations')}
           </span>
           <div className="font-mono-code text-2xl font-bold text-warning mt-0.5 tabular-nums">
             {escalatedCount}
           </div>
           <span className="text-[11px] text-ink-secondary block mt-0.5">
-            Pending supervisor determination
+            {t('review.pending_supervisor', 'Pending supervisor determination')}
           </span>
         </div>
       </div>
@@ -319,7 +325,7 @@ export default function ReviewsQueuePage() {
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-ink-secondary pointer-events-none" />
           <input
             type="text"
-            placeholder="Search traveler, document, ID, or officer…"
+            placeholder={t('review.search_placeholder', 'Search traveler, document, ID, or officer…')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full h-8 pl-8 pr-3 text-xs bg-surface-alt border border-border rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-accent text-ink"
@@ -337,7 +343,7 @@ export default function ReviewsQueuePage() {
             <option value="high">Risk: High Risk Only</option>
             <option value="medium">Risk: Medium Risk</option>
             <option value="low">Risk: Low Risk</option>
-            <option value="all">Risk: All Records</option>
+            <option value="all">{t('audit.risk_all', 'Risk: All Records')}</option>
           </select>
 
           <select
@@ -345,11 +351,11 @@ export default function ReviewsQueuePage() {
             onChange={(e) => setStatusFilter(e.target.value)}
             className="h-8 px-2 bg-surface border border-border rounded-sm text-xs text-ink cursor-pointer focus-visible:ring-1 focus-visible:ring-accent"
           >
-            <option value="">Status: All Determinations</option>
-            <option value="PENDING">Status: Pending Review</option>
-            <option value="APPROVED">Status: Cleared / Approved</option>
-            <option value="ESCALATED">Status: Escalated</option>
-            <option value="REJECTED">Status: Held / Rejected</option>
+            <option value="">{t('audit.result_all', 'Status: All Determinations')}</option>
+            <option value="PENDING">{t('audit.pending_decision', 'Status: Pending Review')}</option>
+            <option value="APPROVED">{t('audit.cleared_approved', 'Status: Cleared / Approved')}</option>
+            <option value="ESCALATED">{t('audit.escalated', 'Status: Escalated')}</option>
+            <option value="REJECTED">{t('audit.held_rejected', 'Status: Held / Rejected')}</option>
           </select>
 
           <select
@@ -358,7 +364,7 @@ export default function ReviewsQueuePage() {
             className="h-8 px-2 bg-surface border border-border rounded-sm text-xs text-ink cursor-pointer focus-visible:ring-1 focus-visible:ring-accent"
           >
             <option value="">Document: All Types</option>
-            <option value="PASSPORT">Passport</option>
+            <option value="PASSPORT">{t('screening.doc_type_passport', 'Passport')}</option>
             <option value="AADHAAR">Aadhaar</option>
             <option value="DRIVING_LICENCE">Driving Licence</option>
           </select>
@@ -379,7 +385,7 @@ export default function ReviewsQueuePage() {
               onChange={(e) => setCheckpointFilter(e.target.value)}
               className="h-8 px-2 bg-surface border border-border rounded-sm text-xs text-ink cursor-pointer focus-visible:ring-1 focus-visible:ring-accent"
             >
-              <option value="">Checkpoint: All Units</option>
+              <option value="">{t('audit.checkpoint_all', 'Checkpoint: All Units')}</option>
               {checkpoints.map((cp) => (
                 <option key={cp.id} value={cp.name}>
                   {cp.name}
@@ -401,14 +407,14 @@ export default function ReviewsQueuePage() {
         loading={loading}
         onRowClick={(row) => setSelectedLog(row)}
         selectedRowId={selectedLog?.id}
-        emptyMessage="No screening records match the active queue filter criteria."
+        emptyMessage={t('review.empty_queue', 'No screening records match the active queue filter criteria.')}
       />
 
       {/* Quick Inspection Drawer on Row Click */}
       <Drawer
         isOpen={Boolean(selectedLog)}
         onClose={() => setSelectedLog(null)}
-        title={`Case Quick-View: ${selectedLog?.id?.slice(0, 14)}…`}
+        title={`${t('review.quick_view', 'Case Quick-View')}: ${selectedLog?.id?.slice(0, 14)}…`}
         subtitle={`${selectedLog?.document_type || 'DOCUMENT'} · ${selectedLog?.checkpoint_location || 'Raxaul'}`}
       >
         {selectedLog && (
@@ -417,7 +423,7 @@ export default function ReviewsQueuePage() {
             <div className="flex items-baseline justify-between p-3 bg-surface-alt border border-border rounded-sm">
               <div>
                 <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
-                  Traveler Identity
+                  {t('review.col_traveler', 'Traveler Identity')}
                 </span>
                 <strong className="text-sm font-semibold text-ink block mt-0.5">
                   {selectedLog.holder_name || selectedLog.extracted_data_json?.name?.value || 'TRAVELER'}
@@ -436,29 +442,29 @@ export default function ReviewsQueuePage() {
             {/* Findings breakdown */}
             <div className="flex flex-col gap-2">
               <span className="text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.04em]">
-                Diagnostic Findings
+                {t('review.diagnostic_findings', 'Diagnostic Findings')}
               </span>
               <div className="divide-y divide-border border border-border rounded-sm bg-surface">
                 <div className="p-2.5 flex justify-between">
-                  <span className="text-ink-secondary">Forensic Score:</span>
+                  <span className="text-ink-secondary">{t('review.forensic_score', 'Forensic Score:')}</span>
                   <span className="font-mono-code tabular-nums font-semibold text-ink">
                     {Math.round(selectedLog.tampering_score || 0)} / 100
                   </span>
                 </div>
                 <div className="p-2.5 flex justify-between">
-                  <span className="text-ink-secondary">Biometric Similarity:</span>
+                  <span className="text-ink-secondary">{t('screening.biometric_similarity', 'Biometric Similarity')}:</span>
                   <span className="font-mono-code tabular-nums font-semibold text-ink">
                     {Math.round(selectedLog.face_match_score || 0)}%
                   </span>
                 </div>
                 <div className="p-2.5 flex justify-between">
-                  <span className="text-ink-secondary">Primary Finding:</span>
+                  <span className="text-ink-secondary">{t('review.primary_finding', 'Primary Finding:')}</span>
                   <span className="text-ink font-medium text-right max-w-[65%]">
                     {getPrimaryReason(selectedLog)}
                   </span>
                 </div>
                 <div className="p-2.5 flex justify-between">
-                  <span className="text-ink-secondary">Decision:</span>
+                  <span className="text-ink-secondary">{t('audit.col_decision', 'Decision:')}</span>
                   <span className="font-semibold text-accent">
                     {selectedLog.officer_decision || 'PENDING'}
                   </span>
@@ -469,7 +475,7 @@ export default function ReviewsQueuePage() {
             {/* SHA-256 Record Hash */}
             <div className="flex flex-col gap-1">
               <span className="text-[10.5px] font-semibold uppercase tracking-[0.03em] text-ink-secondary">
-                Immutable Record Hash
+                {t('review.immutable_record_hash', 'Immutable Record Hash')}
               </span>
               <div className="font-mono-code text-[10px] text-ink bg-surface-alt border border-border p-2 rounded-sm break-all">
                 {selectedLog.record_hash || 'PENDING COMMIT'}
@@ -483,11 +489,11 @@ export default function ReviewsQueuePage() {
                 size="default"
                 onClick={() => setSelectedLog(null)}
               >
-                Close
+                {t('common.close', 'Close')}
               </Button>
               <Link to={`/review/${selectedLog.id}`}>
                 <Button variant="primary" size="default" icon={ArrowRight}>
-                  Open Full Case
+                  {t('review.open_full_case', 'Open Full Case')}
                 </Button>
               </Link>
             </div>

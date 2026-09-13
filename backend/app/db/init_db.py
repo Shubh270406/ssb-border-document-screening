@@ -455,6 +455,20 @@ def _migrate_existing_tables():
                 conn.execute(text("ALTER TABLE screening_logs ADD COLUMN biometric_time_ms FLOAT DEFAULT 0.0"))
             if "pipeline_version" not in cols:
                 conn.execute(text("ALTER TABLE screening_logs ADD COLUMN pipeline_version VARCHAR(20) DEFAULT '2.0.0'"))
+            if "screening_mode" not in cols:
+                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN screening_mode VARCHAR(30) DEFAULT 'FULL'"))
+            if "is_synthetic" not in cols:
+                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN is_synthetic BOOLEAN DEFAULT 0"))
+            if "source_type" not in cols:
+                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN source_type VARCHAR(30) DEFAULT 'OPERATIONAL'"))
+            if "system_recommendation" not in cols:
+                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN system_recommendation VARCHAR(20) DEFAULT 'APPROVE'"))
+            if "liveness_passed" not in cols:
+                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN liveness_passed BOOLEAN"))
+            if "biometric_match_status" not in cols:
+                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN biometric_match_status VARCHAR(30)"))
+            if "reference_match_json" not in cols:
+                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN reference_match_json TEXT"))
 
             # If legacy officer_id or checkpoint_id FK constraint exists in SQLite, recreate screening_logs cleanly
             fk_list = inspector.get_foreign_keys("screening_logs")
@@ -471,7 +485,9 @@ def _migrate_existing_tables():
                         validation_flags_json, tampering_score, face_match_score,
                         overall_risk_score, risk_level, officer_decision, officer_notes,
                         prev_log_hash, record_hash, processing_time_ms, ocr_time_ms,
-                        forensics_time_ms, biometric_time_ms, pipeline_version
+                        forensics_time_ms, biometric_time_ms, pipeline_version,
+                        screening_mode, is_synthetic, source_type, system_recommendation,
+                        liveness_passed, biometric_match_status, reference_match_json
                     )
                     SELECT 
                         id, timestamp, checkpoint_id, checkpoint_location, officer_id,
@@ -480,7 +496,14 @@ def _migrate_existing_tables():
                         validation_flags_json, tampering_score, face_match_score,
                         overall_risk_score, risk_level, officer_decision, officer_notes,
                         prev_log_hash, record_hash, processing_time_ms, ocr_time_ms,
-                        forensics_time_ms, biometric_time_ms, pipeline_version
+                        forensics_time_ms, biometric_time_ms, pipeline_version,
+                        COALESCE(screening_mode, 'FULL'),
+                        COALESCE(is_synthetic, 0),
+                        COALESCE(source_type, 'OPERATIONAL'),
+                        COALESCE(system_recommendation, 'APPROVE'),
+                        liveness_passed,
+                        biometric_match_status,
+                        reference_match_json
                     FROM screening_logs_backup;
                 """))
                 conn.execute(text("DROP TABLE screening_logs_backup;"))
@@ -610,7 +633,7 @@ def init_db():
         db.commit()
 
         # 5. Ensure Screening Log Cryptographic Provenance
-        logs = db.query(ScreeningLog).order_by(ScreeningLog.timestamp.asc()).all()
+        logs = db.query(ScreeningLog).order_by(ScreeningLog.timestamp.asc(), ScreeningLog.id.asc()).all()
         if logs:
             prev_hash = GENESIS_HASH
             for log in logs:
@@ -630,15 +653,8 @@ def init_db():
                 prev_hash = log.record_hash
             db.commit()
 
-        # 6. If fresh database or reference records missing, auto-populate synthetic benchmark
-        ref_count = db.query(ReferenceDocument).count()
-        log_count = db.query(ScreeningLog).count()
-        if ref_count < 100 or log_count < 50:
-            try:
-                from scripts.redistribute_and_populate_db import populate_and_redistribute
-                populate_and_redistribute()
-            except Exception:
-                pass
+        # 6. Database initialized cleanly without injecting fake screening logs
+        # To populate synthetic benchmark records for testing, run scripts/redistribute_and_populate_db.py explicitly.
 
     finally:
         db.close()

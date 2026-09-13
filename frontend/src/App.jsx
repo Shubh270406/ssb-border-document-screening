@@ -26,6 +26,8 @@ import AdminSystemHealthPage from './pages/admin/AdminSystemHealthPage';
 
 import { getCurrentUser } from './services/api';
 import { getRoleHome } from './config/roleRouting';
+import { ThemeProvider } from './context/ThemeContext';
+import { LanguageProvider } from './context/LanguageContext';
 
 /**
  * Operational Checkpoint Workstation Layout:
@@ -145,7 +147,9 @@ export default function App() {
   }
 
   return (
-    <Router>
+    <ThemeProvider>
+      <LanguageProvider>
+        <Router>
       <Routes>
         {/* =====================================================================
             1. DEDICATED ADMIN LOGIN ENTRY POINT
@@ -232,21 +236,7 @@ export default function App() {
             3. OPERATIONAL WORKSTATION ROUTES
         ===================================================================== */}
         {/* Public operational login */}
-        <Route
-          path="/login"
-          element={
-            <OperationalLayout
-              user={user}
-              setUser={setUser}
-              flaggedCount={flaggedCount}
-              setFlaggedCount={setFlaggedCount}
-              mobileNavOpen={mobileNavOpen}
-              setMobileNavOpen={setMobileNavOpen}
-            >
-              <LoginPage setUser={setUser} />
-            </OperationalLayout>
-          }
-        />
+        <Route path="/login" element={<LoginPage setUser={setUser} />} />
 
         {/* Screening workstation (Hero operational interface) */}
         <Route
@@ -406,6 +396,8 @@ export default function App() {
           element={<Navigate to={user ? getRoleHome(user.role) : '/login'} replace />}
         />
       </Routes>
-    </Router>
+        </Router>
+      </LanguageProvider>
+    </ThemeProvider>
   );
 }

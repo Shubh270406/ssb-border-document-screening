@@ -350,7 +350,14 @@ def populate_and_redistribute():
                 ocr_time_ms=item["ocr_time_ms"],
                 forensics_time_ms=item["forensics_time_ms"],
                 biometric_time_ms=item["biometric_time_ms"],
-                pipeline_version=item["pipeline_version"]
+                pipeline_version=item["pipeline_version"],
+                screening_mode="FULL",
+                is_synthetic=True,
+                source_type="SYNTHETIC",
+                system_recommendation="APPROVE" if item["risk_level"] == "LOW" else ("ESCALATE" if item["risk_level"] == "MEDIUM" else "REJECT"),
+                liveness_passed=True,
+                biometric_match_status="MATCH" if item["face_match_score"] >= 70 else ("REVIEW" if item["face_match_score"] >= 50 else "MISMATCH"),
+                reference_match_json=None
             )
             screening_entities.append(log_obj)
 

@@ -1,6 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { LogOut, ChevronDown, Menu, Activity, ShieldCheck } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
+import LanguageToggle from './LanguageToggle';
+import ThemeToggle from './ThemeToggle';
 
 export default function TopBar({
   user,
@@ -11,6 +14,7 @@ export default function TopBar({
   onLogout,
   onToggleMobileNav,
 }) {
+  const { t } = useLanguage();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
 
@@ -113,17 +117,23 @@ export default function TopBar({
         </div>
       </div>
 
-      {/* Right: Subsystem Status + Officer Profile Dropdown */}
-      <div className="flex items-center gap-1.5 sm:gap-4 shrink-0">
+      {/* Right: Language + Theme + Subsystem Status + Officer Profile Dropdown */}
+      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        {/* Language Switcher (EN | हिंदी) */}
+        <LanguageToggle />
+
+        {/* Theme Toggle (Light | Dark) */}
+        <ThemeToggle />
+
         {/* System Status Indicator Dot & Label */}
         <button
           type="button"
           onClick={onOpenDiagnostics}
-          title="Inspect Subsystem Diagnostics"
+          title={t('common.system_diagnostics', 'System Diagnostics')}
           className="flex items-center gap-1.5 px-2 py-1 rounded-sm text-xs font-medium text-ink-secondary hover:text-ink hover:bg-surface-alt transition-colors cursor-pointer border border-transparent hover:border-border shrink-0"
         >
           <span className="w-2 h-2 rounded-full bg-success shrink-0 ring-2 ring-success/20" />
-          <span className="hidden sm:inline">System Nominal</span>
+          <span className="hidden sm:inline">{t('common.system_nominal', 'System Nominal')}</span>
         </button>
 
         {/* Officer Identity Avatar & Session Dropdown */}
@@ -143,7 +153,7 @@ export default function TopBar({
 
               <div className="hidden sm:block leading-tight text-left">
                 <div className="text-xs font-medium text-ink truncate max-w-[130px]">
-                  {user.full_name || 'Personnel'}
+                  {user.full_name || t('common.personnel', 'Personnel')}
                 </div>
                 <div className="text-[10.5px] font-mono-code text-ink-secondary">
                   {user.badge_id || ''}
@@ -157,10 +167,10 @@ export default function TopBar({
             {dropdownOpen && (
               <div className="absolute right-0 mt-1 w-56 bg-surface border border-border rounded shadow-md py-1.5 z-50 animate-in fade-in duration-100">
                 <div className="px-3 py-2 border-b border-border">
-                  <div className="text-xs font-semibold text-ink">{user.full_name || 'Personnel'}</div>
-                  <div className="text-[11px] font-mono-code text-ink-secondary">Badge: {user.badge_id || ''}</div>
+                  <div className="text-xs font-semibold text-ink">{user.full_name || t('common.personnel', 'Personnel')}</div>
+                  <div className="text-[11px] font-mono-code text-ink-secondary">{t('common.badge_id', 'Badge ID')}: {user.badge_id || ''}</div>
                   <div className="text-[10.5px] text-ink-secondary uppercase tracking-[0.04em] mt-0.5 font-semibold text-accent">
-                    Role: {user.role || ''}
+                    {t('common.role', 'Role')}: {user.role || ''}
                   </div>
                 </div>
 
@@ -172,7 +182,7 @@ export default function TopBar({
                       className="w-full px-3 py-2 text-xs font-semibold text-blue-600 dark:text-blue-400 flex items-center gap-2 hover:bg-blue-500/10 transition-colors text-left"
                     >
                       <ShieldCheck className="w-3.5 h-3.5 text-blue-500" />
-                      <span>Admin Control Plane</span>
+                      <span>{t('common.admin_control_plane', 'Admin Control Plane')}</span>
                     </Link>
                   )}
 
@@ -185,7 +195,7 @@ export default function TopBar({
                     className="w-full px-3 py-2 text-xs text-ink flex items-center gap-2 hover:bg-surface-alt transition-colors text-left"
                   >
                     <Activity className="w-3.5 h-3.5 text-ink-secondary" />
-                    <span>System Diagnostics</span>
+                    <span>{t('common.system_diagnostics', 'System Diagnostics')}</span>
                   </button>
 
                   <button
@@ -197,7 +207,7 @@ export default function TopBar({
                     className="w-full px-3 py-2 text-xs text-danger flex items-center gap-2 hover:bg-danger-subtle transition-colors text-left"
                   >
                     <LogOut className="w-3.5 h-3.5 text-danger" />
-                    <span>Sign Out Session</span>
+                    <span>{t('common.sign_out', 'Sign Out Session')}</span>
                   </button>
                 </div>
               </div>

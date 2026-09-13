@@ -25,7 +25,7 @@ class FaceVerificationResult(BaseModel):
     similarity_score: Optional[float] = 0.0
     match_status: str = "MATCH"  # 'MATCH', 'REVIEW', 'MISMATCH', 'NOT_RUN', 'NOT_APPLICABLE'
     engine: str = "OpenCV-SpatialGradient-512D (Offline Fallback)"
-    liveness_passed: bool = True
+    liveness_passed: Optional[bool] = None
     liveness_details: str = "Liveness verified"
     liveness_steps: Optional[Dict[str, Any]] = None
     duplicate_identity_flag: bool = False

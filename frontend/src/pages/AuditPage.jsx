@@ -16,8 +16,10 @@ import Drawer from '../components/ui/Drawer';
 import WorkstationTable from '../components/ui/WorkstationTable';
 import Panel from '../components/ui/Panel';
 import { getAuditLogs, verifyAuditChain, exportAuditLogsCsv, getCheckpoints } from '../services/api';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function AuditPage() {
+  const { t } = useLanguage();
   const [logs, setLogs] = useState([]);
   const [checkpoints, setCheckpoints] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -136,7 +138,7 @@ export default function AuditPage() {
   const columns = [
     {
       key: 'timestamp',
-      header: 'Timestamp (UTC)',
+      header: t('common.timestamp', 'Timestamp (UTC)'),
       render: (log) => (
         <span className="font-mono text-xs text-text-secondary whitespace-nowrap">
           {new Date(log.timestamp).toISOString().replace('T', ' ').slice(0, 19)}
@@ -145,7 +147,7 @@ export default function AuditPage() {
     },
     {
       key: 'officer_id',
-      header: 'Officer',
+      header: t('common.personnel', 'Officer'),
       render: (log) => (
         <span className="font-mono text-xs font-semibold text-text-primary">
           {log.officer_id || '—'}
@@ -154,7 +156,7 @@ export default function AuditPage() {
     },
     {
       key: 'action',
-      header: 'Action',
+      header: t('common.actions', 'Action'),
       render: (log) => (
         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-surface-subtle text-text-secondary border border-border tracking-wider uppercase">
           {log.officer_decision && log.officer_decision !== 'PENDING' ? 'DECISION' : 'SCREENING'}
@@ -163,7 +165,7 @@ export default function AuditPage() {
     },
     {
       key: 'id',
-      header: 'Screening ID',
+      header: t('screening.screening_id', 'Screening ID'),
       render: (log) => (
         <span className="font-mono text-xs text-text-primary font-medium">
           {log.id.slice(0, 8)}…
@@ -172,7 +174,7 @@ export default function AuditPage() {
     },
     {
       key: 'checkpoint',
-      header: 'Checkpoint',
+      header: t('common.checkpoint', 'Checkpoint'),
       render: (log) => (
         <span className="text-xs text-text-muted whitespace-nowrap">
           {log.checkpoint_location || 'Raxaul'}
@@ -181,7 +183,7 @@ export default function AuditPage() {
     },
     {
       key: 'holder_name',
-      header: 'Bearer',
+      header: t('screening.holder_name', 'Bearer'),
       render: (log) => (
         <span className="text-xs font-semibold text-text-primary">
           {log.holder_name || log.extracted_data_json?.name?.value || 'TRAVELER'}
@@ -190,7 +192,7 @@ export default function AuditPage() {
     },
     {
       key: 'decision',
-      header: 'Result',
+      header: t('audit.col_decision', 'Result'),
       render: (log) => {
         const dec = (log.officer_decision || 'PENDING').toUpperCase();
         let status = 'neutral';
@@ -202,14 +204,14 @@ export default function AuditPage() {
     },
     {
       key: 'risk',
-      header: 'Risk',
+      header: t('screening.composite_risk_score', 'Risk'),
       render: (log) => (
         <RiskBadge level={log.risk_level} score={log.overall_risk_score} size="small" />
       ),
     },
     {
       key: 'record_hash',
-      header: 'SHA-256 Block Hash',
+      header: t('screening.ledger_record_hash', 'SHA-256 Block Hash'),
       render: (log) => (
         <div className="flex items-center gap-1.5">
           <span
@@ -243,7 +245,7 @@ export default function AuditPage() {
     },
     {
       key: 'prev_log_hash',
-      header: 'Parent Hash Link',
+      header: t('audit.col_prev_hash', 'Parent Hash Link'),
       render: (log) => (
         <div className="flex items-center gap-1 text-[11px] text-text-muted font-mono" title={log.prev_log_hash}>
           <LinkIcon className="w-2.5 h-2.5 opacity-60" />
@@ -260,8 +262,8 @@ export default function AuditPage() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto min-w-0">
       <PageHeader
-        title="Cryptographic Audit Ledger"
-        subtitle="Immutable border transaction history cryptographically chained via SHA-256 for non-repudiation and anti-tamper compliance"
+        title={t('audit.ledger_title', 'Cryptographic Audit Ledger')}
+        subtitle={t('audit.ledger_subtitle', 'Immutable border transaction history cryptographically chained via SHA-256 for non-repudiation and anti-tamper compliance')}
         actions={
           <div className="flex items-center gap-2">
             <Button
@@ -271,7 +273,7 @@ export default function AuditPage() {
               loading={verifying}
               onClick={handleVerifyChain}
             >
-              {verifying ? 'Auditing Lineage…' : 'Verify Chain Integrity'}
+              {verifying ? t('audit.auditing_lineage', 'Auditing Lineage…') : t('audit.verify_chain', 'Verify Chain Integrity')}
             </Button>
 
             <Button
@@ -281,7 +283,7 @@ export default function AuditPage() {
               loading={exporting}
               onClick={handleExportCsv}
             >
-              {exporting ? 'Exporting…' : 'Export CSV'}
+              {exporting ? t('audit.exporting', 'Exporting…') : t('audit.export_csv', 'Export CSV')}
             </Button>
           </div>
         }
@@ -308,7 +310,7 @@ export default function AuditPage() {
             }`}
           />
           <strong className="tracking-wide font-bold">
-            {isEmpty ? 'LEDGER EMPTY' : isValid ? 'HASH CHAIN INTACT' : 'CHAIN COMPROMISE DETECTED'}
+            {isEmpty ? t('audit.chain_status_empty', 'LEDGER EMPTY') : isValid ? t('audit.chain_status_intact', 'HASH CHAIN INTACT') : t('audit.chain_compromised', 'CHAIN COMPROMISE DETECTED')}
           </strong>
           <span className="text-text-muted">—</span>
           <span className="text-text-secondary">
@@ -321,7 +323,7 @@ export default function AuditPage() {
         </div>
 
         <span className="font-mono text-xs text-text-muted hidden sm:inline">
-          Audited Blocks: <strong className="text-text-primary">{logs.length}</strong>
+          {t('audit.audited_blocks', 'Audited Blocks')}: <strong className="text-text-primary">{logs.length}</strong>
         </span>
       </div>
 
@@ -332,7 +334,7 @@ export default function AuditPage() {
             <Search className="w-3.5 h-3.5 text-text-muted shrink-0" />
             <input
               type="text"
-              placeholder="Filter by hash, traveler, doc number, officer…"
+              placeholder={t('audit.filter_placeholder', 'Filter by hash, traveler, doc number, officer…')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="bg-transparent border-none outline-none text-xs w-full text-text-primary placeholder:text-text-muted"
@@ -345,10 +347,10 @@ export default function AuditPage() {
               onChange={(e) => setRiskFilter(e.target.value)}
               className="px-2.5 py-1 text-xs border border-border rounded bg-surface text-text-primary outline-none focus:border-accent"
             >
-              <option value="">Risk: All Levels</option>
-              <option value="LOW">Low Risk</option>
-              <option value="MEDIUM">Medium Risk</option>
-              <option value="HIGH">High Risk</option>
+              <option value="">{t('audit.risk_all', 'Risk: All Levels')}</option>
+              <option value="LOW">{t('screening.risk_low', 'Low Risk')}</option>
+              <option value="MEDIUM">{t('screening.risk_medium', 'Medium Risk')}</option>
+              <option value="HIGH">{t('screening.risk_high', 'High Risk')}</option>
             </select>
 
             <select
@@ -356,11 +358,11 @@ export default function AuditPage() {
               onChange={(e) => setDecisionFilter(e.target.value)}
               className="px-2.5 py-1 text-xs border border-border rounded bg-surface text-text-primary outline-none focus:border-accent"
             >
-              <option value="">Result: All Determinations</option>
-              <option value="APPROVED">Cleared / Approved</option>
-              <option value="REJECTED">Held / Rejected</option>
-              <option value="ESCALATED">Escalated</option>
-              <option value="PENDING">Pending Decision</option>
+              <option value="">{t('audit.result_all', 'Result: All Determinations')}</option>
+              <option value="APPROVED">{t('audit.cleared_approved', 'Cleared / Approved')}</option>
+              <option value="REJECTED">{t('audit.held_rejected', 'Held / Rejected')}</option>
+              <option value="ESCALATED">{t('audit.escalated', 'Escalated')}</option>
+              <option value="PENDING">{t('audit.pending_decision', 'Pending Decision')}</option>
             </select>
 
             {checkpoints.length > 0 && (
@@ -369,7 +371,7 @@ export default function AuditPage() {
                 onChange={(e) => setCheckpointFilter(e.target.value)}
                 className="px-2.5 py-1 text-xs border border-border rounded bg-surface text-text-primary outline-none focus:border-accent"
               >
-                <option value="">Checkpoint: All Units</option>
+                <option value="">{t('audit.checkpoint_all', 'Checkpoint: All Units')}</option>
                 {checkpoints.map((cp) => (
                   <option key={cp.id} value={cp.name}>
                     {cp.name}
@@ -383,9 +385,9 @@ export default function AuditPage() {
               onChange={(e) => setDateFilter(e.target.value)}
               className="px-2.5 py-1 text-xs border border-border rounded bg-surface text-text-primary outline-none focus:border-accent"
             >
-              <option value="">Date: All History</option>
-              <option value="today">Today's Transactions</option>
-              <option value="week">Past 7 Days</option>
+              <option value="">{t('audit.date_all', 'Date: All History')}</option>
+              <option value="today">{t('audit.date_today', "Today's Transactions")}</option>
+              <option value="week">{t('audit.date_week', 'Past 7 Days')}</option>
             </select>
           </div>
         </div>
@@ -398,7 +400,7 @@ export default function AuditPage() {
         keyExtractor={(item) => item.id}
         onRowClick={(log) => setSelectedLog(log)}
         loading={loading}
-        emptyMessage="No ledger transactions found matching criteria."
+        emptyMessage={t('common.no_records', 'No ledger transactions found matching criteria.')}
         density="compact"
         className="shadow-none border border-border rounded-md overflow-hidden"
       />
@@ -407,7 +409,7 @@ export default function AuditPage() {
       <Drawer
         isOpen={!!selectedLog}
         onClose={() => setSelectedLog(null)}
-        title="Block Provenance Inspector"
+        title={t('audit.drawer_title', 'Block Provenance Inspector')}
         subtitle={selectedLog ? `Block ID: ${selectedLog.id.slice(0, 13)}…` : ''}
         size="md"
       >
@@ -417,23 +419,23 @@ export default function AuditPage() {
             <div className="p-3 bg-green-50 border border-green-200 rounded text-success-dark">
               <div className="font-bold flex items-center gap-1.5 mb-1">
                 <CheckCircle2 className="w-3.5 h-3.5 text-success" />
-                <span>Canonical SHA-256 Block Match</span>
+                <span>{t('audit.canonical_match', 'Canonical SHA-256 Block Match')}</span>
               </div>
               <div className="text-[11px] leading-relaxed text-success-dark/90">
-                Block hash matches canonical SHA-256 computation over timestamp, actor, decision, document payload, and parent block hash.
+                {t('audit.canonical_match_desc', 'Block hash matches canonical SHA-256 computation over timestamp, actor, decision, document payload, and parent block hash.')}
               </div>
             </div>
 
             {/* Current Block Hash */}
             <div>
               <div className="flex items-center justify-between text-[10px] font-bold text-text-muted uppercase tracking-wider mb-1">
-                <span>SHA-256 Block Signature:</span>
+                <span>{t('audit.block_sig', 'SHA-256 Block Signature:')}</span>
                 <button
                   onClick={() => copyToClipboard(selectedLog.record_hash, 'drawer-curr')}
                   className="text-accent hover:underline flex items-center gap-1 normal-case font-normal"
                 >
                   {copiedHash === 'drawer-curr' ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />}
-                  <span>{copiedHash === 'drawer-curr' ? 'Copied' : 'Copy Hash'}</span>
+                  <span>{copiedHash === 'drawer-curr' ? t('common.copied', 'Copied') : t('common.copy', 'Copy Hash')}</span>
                 </button>
               </div>
               <div className="font-mono text-xs text-text-primary bg-surface-subtle border border-border p-2 rounded break-all">
@@ -444,14 +446,14 @@ export default function AuditPage() {
             {/* Previous Block Parent Hash */}
             <div>
               <div className="flex items-center justify-between text-[10px] font-bold text-text-muted uppercase tracking-wider mb-1">
-                <span>Previous Block Parent Hash:</span>
+                <span>{t('audit.prev_block_sig', 'Previous Block Parent Hash:')}</span>
                 {selectedLog.prev_log_hash && (
                   <button
                     onClick={() => copyToClipboard(selectedLog.prev_log_hash, 'drawer-prev')}
                     className="text-accent hover:underline flex items-center gap-1 normal-case font-normal"
                   >
                     {copiedHash === 'drawer-prev' ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />}
-                    <span>{copiedHash === 'drawer-prev' ? 'Copied' : 'Copy Hash'}</span>
+                    <span>{copiedHash === 'drawer-prev' ? t('common.copied', 'Copied') : t('common.copy', 'Copy Hash')}</span>
                   </button>
                 )}
               </div>
@@ -463,43 +465,43 @@ export default function AuditPage() {
             {/* Transaction Attributes */}
             <div className="border-t border-border pt-3">
               <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider mb-2">
-                Transaction Attributes
+                {t('audit.tx_attrs', 'Transaction Attributes')}
               </div>
 
               <div className="flex flex-col gap-2">
                 <div className="flex justify-between py-1 border-b border-border/50">
-                  <span className="text-text-muted">Timestamp:</span>
+                  <span className="text-text-muted">{t('common.timestamp', 'Timestamp')}:</span>
                   <span className="font-mono text-text-primary">
                     {new Date(selectedLog.timestamp).toISOString()}
                   </span>
                 </div>
 
                 <div className="flex justify-between py-1 border-b border-border/50">
-                  <span className="text-text-muted">Bearer:</span>
+                  <span className="text-text-muted">{t('screening.holder_name', 'Bearer')}:</span>
                   <strong className="text-text-primary">
                     {selectedLog.holder_name || selectedLog.extracted_data_json?.name?.value || 'TRAVELER'}
                   </strong>
                 </div>
 
                 <div className="flex justify-between py-1 border-b border-border/50">
-                  <span className="text-text-muted">Document:</span>
+                  <span className="text-text-muted">{t('screening.doc_number', 'Document')}:</span>
                   <span className="font-mono text-text-primary">
                     {maskDocNumber(selectedLog.document_number, selectedLog.document_type)} ({selectedLog.document_type})
                   </span>
                 </div>
 
                 <div className="flex justify-between py-1 border-b border-border/50">
-                  <span className="text-text-muted">Checkpoint Terminal:</span>
+                  <span className="text-text-muted">{t('common.checkpoint', 'Checkpoint Terminal')}:</span>
                   <span className="text-text-primary">{selectedLog.checkpoint_location || 'Raxaul'}</span>
                 </div>
 
                 <div className="flex justify-between py-1 border-b border-border/50">
-                  <span className="text-text-muted">Officer Determination:</span>
+                  <span className="text-text-muted">{t('screening.decision_adjudication', 'Officer Determination')}:</span>
                   <strong className="text-text-primary">{selectedLog.officer_decision || 'PENDING'}</strong>
                 </div>
 
                 <div className="flex justify-between py-1 border-b border-border/50">
-                  <span className="text-text-muted">Overall Risk Score:</span>
+                  <span className="text-text-muted">{t('screening.composite_risk_score', 'Overall Risk Score')}:</span>
                   <span className="font-mono font-bold text-text-primary">
                     {selectedLog.overall_risk_score != null ? `${selectedLog.overall_risk_score}/100` : '—'}
                   </span>
@@ -508,7 +510,7 @@ export default function AuditPage() {
                 {selectedLog.officer_notes && (
                   <div className="mt-2 p-2.5 bg-surface-subtle border border-border rounded">
                     <span className="text-[10px] font-bold text-text-muted block uppercase mb-0.5">
-                      Officer Remarks:
+                      {t('audit.officer_remarks', 'Officer Remarks:')}
                     </span>
                     <span className="text-text-primary">{selectedLog.officer_notes}</span>
                   </div>

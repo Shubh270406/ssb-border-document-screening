@@ -3,6 +3,7 @@ import { Navigate, useLocation, Link } from 'react-router-dom';
 import { ShieldAlert, ArrowLeft, Lock } from 'lucide-react';
 import Button from './ui/Button';
 import { getRoleHome } from '../config/roleRouting';
+import { useLanguage } from '../context/LanguageContext';
 
 /**
  * Institutional Operational Route Guard:
@@ -12,6 +13,7 @@ import { getRoleHome } from '../config/roleRouting';
  * 4. Renders children if clearance is granted.
  */
 export default function ProtectedRoute({ user, allowedRoles, children }) {
+  const { t } = useLanguage();
   const location = useLocation();
 
   if (!user) {
@@ -29,10 +31,10 @@ export default function ProtectedRoute({ user, allowedRoles, children }) {
           </div>
 
           <h1 className="text-base font-bold text-ink tracking-tight mb-1">
-            403 — Access Restricted
+            {t('auth.access_restricted', '403 — Access Restricted')}
           </h1>
           <p className="text-xs text-ink-secondary mb-4">
-            Personnel with role <span className="font-semibold text-ink font-mono">{user.role}</span> do not have clearance to access this operational terminal.
+            {t('auth.no_clearance', `Personnel with role ${user.role} do not have clearance to access this operational terminal.`, { role: user.role })}
           </p>
 
           <div className="bg-surface-alt border border-border rounded p-3 mb-6 text-left text-xs space-y-1.5">
@@ -41,15 +43,15 @@ export default function ProtectedRoute({ user, allowedRoles, children }) {
               <span className="font-semibold text-ink">{user.full_name || 'Personnel'} ({user.badge_id || '—'})</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-ink-tertiary">Assigned Role:</span>
+              <span className="text-ink-tertiary">{t('auth.assigned_role', 'Assigned Role:')}</span>
               <span className="font-mono text-ink font-semibold">{user.role}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-ink-tertiary">Required Clearance:</span>
+              <span className="text-ink-tertiary">{t('auth.required_clearance', 'Required Clearance:')}</span>
               <span className="font-mono text-accent font-semibold">{allowedRoles.join(', ')}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-ink-tertiary">Requested Route:</span>
+              <span className="text-ink-tertiary">{t('auth.requested_route', 'Requested Route:')}</span>
               <span className="font-mono text-ink-secondary truncate max-w-[180px]">{location.pathname}</span>
             </div>
           </div>
@@ -57,7 +59,7 @@ export default function ProtectedRoute({ user, allowedRoles, children }) {
           <div className="flex justify-center">
             <Link to={roleHome}>
               <Button variant="primary" size="md" icon={ArrowLeft}>
-                Return to Operational Console
+                {t('auth.return_console', 'Return to Operational Console')}
               </Button>
             </Link>
           </div>
@@ -76,6 +78,7 @@ export default function ProtectedRoute({ user, allowedRoles, children }) {
  * 3. Authenticated ADMIN -> Renders privileged admin control plane.
  */
 export function AdminRoute({ user, children }) {
+  const { t } = useLanguage();
   const location = useLocation();
 
   if (!user) {
@@ -96,10 +99,10 @@ export function AdminRoute({ user, children }) {
             SSB Command Authority // Clearance Failure
           </div>
           <h1 className="text-lg font-bold text-white tracking-tight mb-2">
-            403 — Administrator Access Required
+            {t('auth.admin_access_required', '403 — Administrator Access Required')}
           </h1>
           <p className="text-xs text-slate-400 mb-6">
-            The requested control plane resource is restricted to designated System Administrators. Personnel holding operational clearance (<span className="font-mono text-slate-200 font-semibold">{user.role}</span>) must access their assigned workstation.
+            {t('auth.admin_restricted_desc', 'The requested control plane resource is restricted to designated System Administrators.')}
           </p>
 
           <div className="bg-slate-950/70 border border-slate-800/80 rounded p-3.5 mb-6 text-left text-xs space-y-2">
@@ -108,15 +111,15 @@ export function AdminRoute({ user, children }) {
               <span className="font-semibold text-slate-200">{user.full_name || 'Personnel'} ({user.badge_id || '—'})</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">Held Clearance:</span>
+              <span className="text-slate-500">{t('auth.assigned_role', 'Held Clearance:')}</span>
               <span className="font-mono text-amber-400 font-semibold">{user.role}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">Required Clearance:</span>
+              <span className="text-slate-500">{t('auth.required_clearance', 'Required Clearance:')}</span>
               <span className="font-mono text-emerald-400 font-semibold">ADMIN</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">Target Resource:</span>
+              <span className="text-slate-500">{t('auth.requested_route', 'Target Resource:')}</span>
               <span className="font-mono text-slate-400 truncate max-w-[190px]">{location.pathname}</span>
             </div>
           </div>
@@ -124,7 +127,7 @@ export function AdminRoute({ user, children }) {
           <div className="flex justify-center">
             <Link to={roleHome}>
               <Button variant="primary" size="md" icon={ArrowLeft} className="bg-blue-600 hover:bg-blue-500 text-white">
-                Return to Assigned Workstation
+                {t('auth.return_workstation', 'Return to Assigned Workstation')}
               </Button>
             </Link>
           </div>

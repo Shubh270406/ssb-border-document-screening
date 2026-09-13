@@ -160,6 +160,15 @@ class ScreeningLog(Base):
     prev_log_hash = Column(String(64), nullable=False)
     record_hash = Column(String(64), nullable=False)
 
+    # Canonical screening attributes and provenance
+    screening_mode = Column(String(30), nullable=False, default="FULL")  # 'FULL', 'DOCUMENT_ONLY', 'BIOMETRIC_ONLY', 'SYNTHETIC'
+    is_synthetic = Column(Boolean, nullable=False, default=False)
+    source_type = Column(String(30), nullable=False, default="OPERATIONAL")  # 'OPERATIONAL', 'SYNTHETIC'
+    system_recommendation = Column(String(20), nullable=False, default="APPROVE")  # 'APPROVE', 'ESCALATE', 'REJECT'
+    liveness_passed = Column(Boolean, nullable=True)
+    biometric_match_status = Column(String(30), nullable=True)  # 'MATCH', 'REVIEW', 'MISMATCH', 'NOT_RUN'
+    reference_match_json = Column(Text, nullable=True)
+
     # Telemetry and pipeline metadata
     processing_time_ms = Column(Float, nullable=True, default=0.0)
     ocr_time_ms = Column(Float, nullable=True, default=0.0)

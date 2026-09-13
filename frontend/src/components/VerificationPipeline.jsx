@@ -35,7 +35,8 @@ export default function VerificationPipeline({
 
   const faceScore = biometrics.similarity_score != null ? Math.round(biometrics.similarity_score) : null;
   const isFaceMatch = faceScore != null ? faceScore >= 70 : true;
-  const livenessPassed = biometrics.liveness_passed !== false;
+  const livenessPassed = biometrics.liveness_passed === true;
+  const isLivenessUnverified = biometrics.liveness_passed == null;
 
   const watchlistFlags = flags.filter(
     (f) => f.code?.includes('BLACKLIST') || f.code?.includes('WATCHLIST')
@@ -151,14 +152,36 @@ export default function VerificationPipeline({
       key: 'liveness',
       name: 'LIVENESS',
       icon: ScanFace,
-      status: !hasLive ? 'SKIPPED' : (livenessPassed ? 'PASS' : 'REVIEW'),
-      statusText: !hasLive ? 'Not Run (No Live Photo)' : (livenessPassed ? 'Live Human Present' : 'Liveness Warning'),
+      status: !hasLive
+        ? 'SKIPPED'
+        : livenessPassed
+        ? 'PASS'
+        : isLivenessUnverified
+        ? 'REVIEW'
+        : 'FAIL',
+      statusText: !hasLive
+        ? 'Not Run (No Live Photo)'
+        : livenessPassed
+        ? 'Active Liveness Verified'
+        : isLivenessUnverified
+        ? 'Unverified (Manual Override)'
+        : 'Liveness Failed / Spoof Warning',
       timing: null,
       details: !hasLive
         ? [{ label: 'Liveness Status', value: 'NOT RUN' }]
         : [
-            { label: 'Liveness Status', value: livenessPassed ? 'Active 4-Step Operator Challenge Confirmed' : biometrics.liveness_details || 'Unverified' },
-            { label: 'Presentation Attack Check', value: 'No Printed Mask / Screen Replay Signatures' },
+            {
+              label: 'Liveness Status',
+              value: livenessPassed
+                ? 'Active 4-Step Challenge Confirmed'
+                : biometrics.liveness_details || (isLivenessUnverified ? 'Unverified / Operator Override' : 'Liveness Failed'),
+            },
+            {
+              label: 'Presentation Attack Check',
+              value: biometrics.liveness_passed === false
+                ? 'Potential Printed Mask / Replay Detected'
+                : 'No Printed Mask / Screen Replay Signatures',
+            },
           ],
     },
     {

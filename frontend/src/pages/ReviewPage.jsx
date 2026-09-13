@@ -11,7 +11,7 @@ import {
   Printer,
   FileText,
 } from 'lucide-react';
-import { submitDecision, getAuditLogs, getAuditLogById } from '../services/api';
+import { submitDecision, getAuditLogs, getAuditLogById, resolveAssetUrl } from '../services/api';
 import PageHeader from '../components/PageHeader';
 import BiometricComparison from '../components/BiometricComparison';
 import VerificationPipeline from '../components/VerificationPipeline';
@@ -20,8 +20,10 @@ import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
 import StatusBadge from '../components/ui/StatusBadge';
 import Panel from '../components/ui/Panel';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function ReviewPage({ user }) {
+  const { t } = useLanguage();
   const { logId } = useParams();
   const location = useLocation();
 
@@ -36,38 +38,53 @@ export default function ReviewPage({ user }) {
   const [copiedHash, setCopiedHash] = useState(false);
 
   const populateScreeningFromRecord = (record) => {
+    const mode = record.screening_mode || (record.raw_live_photo_path && !record.raw_document_image_path ? 'BIOMETRIC_ONLY' : !record.raw_live_photo_path && record.raw_document_image_path ? 'DOCUMENT_ONLY' : 'FULL');
+    const isDocOnly = mode === 'DOCUMENT_ONLY';
+    const isBioOnly = mode === 'BIOMETRIC_ONLY';
+
     setScreening({
       screening_id: record.id,
-      document_type: record.document_type || 'NOT_PROVIDED',
-      extracted_fields: record.extracted_data_json || {},
+      screening_mode: mode,
+      is_synthetic: record.is_synthetic ?? false,
+      source_type: record.source_type || 'OPERATIONAL',
+      document_type: isBioOnly ? 'NOT_PROVIDED' : (record.document_type || 'NOT_PROVIDED'),
+      extracted_fields: isBioOnly ? {} : (record.extracted_data_json || {}),
       validation_flags: record.validation_flags_json || [],
       tampering: {
-        ela_score: record.tampering_score != null ? record.tampering_score * 0.9 : 0,
-        boundary_score: record.tampering_score || 0,
-        jpeg_score: record.tampering_score != null ? record.tampering_score * 0.7 : 0,
-        overall_tampering_score: record.tampering_score || 0,
-        heatmap_url: record.tamper_heatmap_path,
+        ela_score: isBioOnly ? 0 : (record.tampering_score || 0),
+        boundary_score: isBioOnly ? 0 : (record.tampering_score || 0),
+        jpeg_score: isBioOnly ? 0 : (record.tampering_score || 0),
+        overall_tampering_score: isBioOnly ? 0 : (record.tampering_score || 0),
+        heatmap_url: isBioOnly ? null : record.tamper_heatmap_path,
         exif_flags: [],
       },
       face_verification: {
-        similarity_score: record.face_match_score || 0,
-        liveness_passed: true,
+        similarity_score: isDocOnly ? null : (record.face_match_score || 0),
+        match_status: isDocOnly ? 'NOT_RUN' : (record.biometric_match_status || (record.face_match_score >= 70 ? 'MATCH' : 'MISMATCH')),
+        liveness_passed: isDocOnly ? null : (record.liveness_passed ?? null),
         engine: 'OpenCV-SpatialGradient-512D (Offline Fallback)',
-        liveness_details: 'Active 4-step challenge confirmed',
+        liveness_details: isDocOnly
+          ? 'Biometric screening omitted in DOCUMENT ONLY mode'
+          : record.liveness_passed === false
+          ? 'Liveness verification failed'
+          : record.liveness_passed === true
+          ? 'Active 4-step challenge confirmed'
+          : 'Liveness unverified',
         duplicate_identity_flag: false,
       },
       risk_assessment: {
         overall_risk_score: record.overall_risk_score || 0,
         risk_level: record.risk_level || (record.overall_risk_score >= 65 ? 'HIGH' : record.overall_risk_score >= 30 ? 'MEDIUM' : 'LOW'),
+        recommendation: record.system_recommendation || (record.risk_level === 'LOW' ? 'APPROVE' : record.risk_level === 'MEDIUM' ? 'ESCALATE' : 'REJECT'),
         components: {
           validation: { score: ((record.overall_risk_score || 0) * 0.25).toFixed(1), max: 25, label: 'Validation & Reference' },
-          forensics: { score: ((record.tampering_score || 0) * 0.4).toFixed(1), max: 40, label: 'Document Forensics' },
-          face: { score: (((100 - (record.face_match_score || 0))) * 0.35).toFixed(1), max: 35, label: 'Face Verification' },
+          forensics: { score: (isBioOnly ? 0 : (record.tampering_score || 0) * 0.4).toFixed(1), max: 40, label: 'Document Forensics' },
+          face: { score: (isDocOnly ? 0 : ((100 - (record.face_match_score || 0))) * 0.35).toFixed(1), max: 35, label: 'Face Verification' },
         },
         flags: record.validation_flags_json || [],
       },
-      raw_document_url: record.raw_document_image_path,
-      raw_live_photo_url: record.raw_live_photo_path,
+      raw_document_url: isBioOnly ? null : record.raw_document_image_path,
+      raw_live_photo_url: isDocOnly ? null : record.raw_live_photo_path,
       prev_log_hash: record.prev_log_hash,
       record_hash: record.record_hash,
       timestamp: record.timestamp,
@@ -162,11 +179,11 @@ export default function ReviewPage({ user }) {
     <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto min-w-0">
       {/* 1. Header Toolbar */}
       <PageHeader
-        title="Adjudication Workstation"
+        title={t('review.adjudication_workstation', 'Adjudication Workstation')}
         subtitle={`Case Record: ${screening.checkpoint_location || user?.checkpoint_location || 'Border Checkpoint'} · Active Officer: ${user?.badge_id || '—'}`}
         breadcrumbs={[
           <Link key="queue" to="/reviews" className="hover:text-ink transition-colors">
-            Review Queue
+            {t('review.queue_title', 'Review Queue')}
           </Link>,
           <span key="id" className="font-mono text-ink">{screening.screening_id.slice(0, 8)}</span>,
         ]}
@@ -179,7 +196,7 @@ export default function ReviewPage({ user }) {
           <div className="flex items-center gap-2">
             <Link to="/reviews">
               <Button variant="secondary" size="sm" icon={ArrowLeft}>
-                Back to Queue
+                {t('review.back_to_queue', 'Back to Queue')}
               </Button>
             </Link>
             <Button
@@ -188,7 +205,7 @@ export default function ReviewPage({ user }) {
               icon={Printer}
               onClick={() => window.print()}
             >
-              Export Report
+              {t('review.export_report', 'Export Report')}
             </Button>
           </div>
         }
@@ -210,7 +227,7 @@ export default function ReviewPage({ user }) {
         {/* COLUMN 1 (LEFT): PHYSICAL EVIDENCE & HEATMAP VIEWER */}
         <div className="workstation-evidence-col flex flex-col gap-4 min-w-0">
           <Panel
-            title="Ingested Identity Artifact"
+            title={t('review.ingested_artifact', 'Ingested Identity Artifact')}
             badge={<span className="font-mono-code text-[11px] uppercase text-ink-secondary">{docType}</span>}
           >
             <div className="bg-canvas border border-border rounded-sm p-2 flex items-center justify-center min-h-[260px] overflow-hidden">
@@ -237,7 +254,7 @@ export default function ReviewPage({ user }) {
           {/* Forensic Heatmap Panel */}
           {hasDoc && screening.tampering?.heatmap_url && (
             <Panel
-              title="Forensic Splicing Heatmap"
+              title={t('review.forensic_heatmap', 'Forensic Splicing Heatmap')}
               badge={<span className="font-mono-code text-[11px] text-danger font-semibold">ELA / BOUNDARY</span>}
             >
               <div className="bg-canvas border border-border rounded-sm p-2 flex flex-col items-center gap-2">
@@ -258,7 +275,7 @@ export default function ReviewPage({ user }) {
         <div className="workstation-identity-col flex flex-col gap-4 min-w-0">
           {/* Declared Identity Card */}
           <Panel
-            title="Declared Identity Attributes"
+            title={t('review.declared_attributes', 'Declared Identity Attributes')}
             badge={
               <span className="font-mono-code text-[11px] text-ink-secondary">
                 {hasDoc ? 'SUBSTRATE EXTRACTION' : 'BIOMETRIC ONLY'}
@@ -268,28 +285,28 @@ export default function ReviewPage({ user }) {
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
               <div>
                 <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
-                  Document Type
+                  {t('screening.doc_number', 'Document Type')}
                 </span>
                 <strong className="text-ink font-semibold">{docType}</strong>
               </div>
 
               <div>
                 <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
-                  Document Number
+                  {t('screening.doc_number', 'Document Number')}
                 </span>
                 <strong className="font-mono text-ink font-semibold">{extractedDocNum}</strong>
               </div>
 
               <div>
                 <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
-                  Declared Bearer
+                  {t('screening.holder_name', 'Declared Bearer')}
                 </span>
                 <strong className="text-ink font-semibold truncate block">{extractedName}</strong>
               </div>
 
               <div>
                 <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
-                  Date of Birth
+                  {t('screening.dob', 'Date of Birth')}
                 </span>
                 <strong className="font-mono text-ink">
                   {hasDoc ? (ocr.date_of_birth?.value || ocr.date_of_birth || ocr.dob?.value || '—') : 'NOT AVAILABLE'}
@@ -298,7 +315,7 @@ export default function ReviewPage({ user }) {
 
               <div>
                 <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
-                  Nationality
+                  {t('screening.country', 'Nationality')}
                 </span>
                 <strong className="text-ink">
                   {hasDoc ? (ocr.nationality?.value || ocr.nationality || 'IND') : 'NOT AVAILABLE'}
@@ -307,7 +324,7 @@ export default function ReviewPage({ user }) {
 
               <div>
                 <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
-                  Gender
+                  {t('screening.gender', 'Gender')}
                 </span>
                 <strong className="text-ink">
                   {hasDoc ? (ocr.gender?.value || ocr.gender || ocr.sex?.value || '—') : 'NOT AVAILABLE'}
@@ -316,7 +333,7 @@ export default function ReviewPage({ user }) {
 
               <div>
                 <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
-                  Expiry Date
+                  {t('screening.expiry_date', 'Expiry Date')}
                 </span>
                 <strong className="font-mono text-ink">
                   {hasDoc ? (ocr.expiry_date?.value || ocr.expiry_date || '—') : 'NOT AVAILABLE'}
@@ -369,7 +386,7 @@ export default function ReviewPage({ user }) {
           {/* Officer Action Bar */}
           <Panel variant="bordered" density="compact" className="bg-surface">
             <div className="text-xs font-bold text-ink uppercase tracking-wider mb-2.5 flex items-center justify-between">
-              <span>Officer Determination</span>
+              <span>{t('screening.decision_adjudication', 'Officer Determination')}</span>
               {decisionSubmitted && (
                 <StatusBadge
                   status={
@@ -388,13 +405,13 @@ export default function ReviewPage({ user }) {
             {/* Officer Notes Textarea */}
             <div className="mb-3">
               <label className="block text-[11px] font-medium text-ink-tertiary mb-1">
-                Inspection Remarks / Rationale:
+                {t('review.remarks_label', 'Inspection Remarks / Rationale:')}
               </label>
               <textarea
                 rows={3}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Enter officer notes or justification for hold/escalation…"
+                placeholder={t('review.remarks_placeholder', 'Enter officer notes or justification for hold/escalation…')}
                 disabled={!!decisionSubmitted}
                 className="w-full p-2 text-xs border border-border rounded outline-none resize-y bg-surface text-ink disabled:bg-surface-alt focus:border-accent"
               />
@@ -411,7 +428,7 @@ export default function ReviewPage({ user }) {
                   onClick={() => handleActionClick('APPROVE')}
                   disabled={submitting}
                 >
-                  CLEAR DOCUMENT
+                  {t('review.clear_document', 'CLEAR DOCUMENT')}
                 </Button>
 
                 <Button
@@ -422,7 +439,7 @@ export default function ReviewPage({ user }) {
                   onClick={() => handleActionClick('REJECT')}
                   disabled={submitting}
                 >
-                  HOLD FOR REVIEW
+                  {t('review.hold_for_review', 'HOLD FOR REVIEW')}
                 </Button>
 
                 <Button
@@ -433,7 +450,7 @@ export default function ReviewPage({ user }) {
                   onClick={() => handleActionClick('ESCALATE')}
                   disabled={submitting}
                 >
-                  ESCALATE TO SUPERVISOR
+                  {t('review.escalate_supervisor', 'ESCALATE TO SUPERVISOR')}
                 </Button>
               </div>
             ) : (
@@ -461,7 +478,7 @@ export default function ReviewPage({ user }) {
                       className="text-[10px] text-accent hover:underline flex items-center gap-1"
                     >
                       {copiedHash ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />}
-                      <span>{copiedHash ? 'Copied' : 'Copy'}</span>
+                      <span>{copiedHash ? t('common.copied', 'Copied') : t('common.copy', 'Copy')}</span>
                     </button>
                   )}
                 </div>
@@ -487,7 +504,7 @@ export default function ReviewPage({ user }) {
       <Modal
         isOpen={showConfirmModal}
         onClose={() => setShowConfirmModal(false)}
-        title="Confirm Determination Commitment"
+        title={t('review.confirm_title', 'Confirm Determination Commitment')}
         size="sm"
         actions={
           <>
@@ -496,7 +513,7 @@ export default function ReviewPage({ user }) {
               size="sm"
               onClick={() => setShowConfirmModal(false)}
             >
-              Cancel
+              {t('common.cancel', 'Cancel')}
             </Button>
             <Button
               variant={pendingAction === 'APPROVE' ? 'success' : 'danger'}
@@ -504,7 +521,7 @@ export default function ReviewPage({ user }) {
               loading={submitting}
               onClick={confirmAndSubmitDecision}
             >
-              Commit {pendingAction}
+              {t('common.confirm', 'Commit')} {pendingAction}
             </Button>
           </>
         }

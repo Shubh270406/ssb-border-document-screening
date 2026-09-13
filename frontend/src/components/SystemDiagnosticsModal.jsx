@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { X, RefreshCw, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { getSystemHealth, getSystemStatus } from '../services/api';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function SystemDiagnosticsModal({ isOpen, onClose }) {
+  const { t } = useLanguage();
   const [health, setHealth] = useState(null);
   const [statusData, setStatusData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -83,8 +85,8 @@ export default function SystemDiagnosticsModal({ isOpen, onClose }) {
     },
     {
       label: 'Forensic Tamper Pipeline',
-      status: health?.forensics === 'available' || true,
-      detail: 'Error Level Analysis (ELA), DCT Frequency Quantization, Edge Continuity',
+      status: health?.forensics === 'available' || statusData?.subsystems?.forensics?.status === 'READY',
+      detail: statusData?.subsystems?.forensics?.details || 'Error Level Analysis (ELA), DCT Frequency Quantization, Edge Continuity',
     },
     {
       label: 'Facial Match Engine',
@@ -98,8 +100,8 @@ export default function SystemDiagnosticsModal({ isOpen, onClose }) {
     },
     {
       label: 'Audit Chain & Ledger',
-      status: true,
-      detail: 'SHA-256 Cryptographic Hash Lineage (Zero-Tamper Block Chain)',
+      status: Boolean(isDbConnected && (statusData?.subsystems?.audit_chain?.status === 'READY' || health?.status === 'HEALTHY')),
+      detail: statusData?.subsystems?.audit_chain?.details || 'SHA-256 Cryptographic Hash Lineage (Zero-Tamper Block Chain)',
     },
   ];
 
@@ -119,10 +121,10 @@ export default function SystemDiagnosticsModal({ isOpen, onClose }) {
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-surface-alt">
           <div>
             <h2 className="text-sm font-semibold text-ink uppercase tracking-[0.03em]">
-              Subsystem Health Diagnostics
+              {t('diagnostics.title', 'Subsystem Health Diagnostics')}
             </h2>
             <p className="text-xs text-ink-secondary mt-0.5">
-              Live operational telemetry and component status
+              {t('diagnostics.subtitle', 'Live operational telemetry and component status')}
             </p>
           </div>
 
@@ -131,7 +133,7 @@ export default function SystemDiagnosticsModal({ isOpen, onClose }) {
               type="button"
               onClick={fetchDiagnostics}
               disabled={loading}
-              title="Refresh Telemetry"
+              title={t('common.refresh', 'Refresh Telemetry')}
               className="p-1 rounded-sm border border-border hover:bg-surface text-ink-secondary hover:text-ink cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -140,7 +142,7 @@ export default function SystemDiagnosticsModal({ isOpen, onClose }) {
               type="button"
               onClick={onClose}
               className="p-1 rounded-sm border border-border hover:bg-surface text-ink-secondary hover:text-ink cursor-pointer"
-              aria-label="Close"
+              aria-label={t('common.close', 'Close')}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -150,10 +152,10 @@ export default function SystemDiagnosticsModal({ isOpen, onClose }) {
         {/* Content */}
         <div className="p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between text-xs text-ink-secondary pb-1 border-b border-border">
-            <span>Overall Status: <strong className={allNominal ? 'text-success font-semibold' : 'text-danger font-semibold'}>{allNominal ? 'ALL SUBSYSTEMS NOMINAL' : 'ATTENTION REQUIRED'}</strong></span>
+            <span>{t('diagnostics.overall_status', 'Overall Status:')} <strong className={allNominal ? 'text-success font-semibold' : 'text-danger font-semibold'}>{allNominal ? t('diagnostics.all_nominal', 'ALL SUBSYSTEMS NOMINAL') : t('diagnostics.attention_required', 'ATTENTION REQUIRED')}</strong></span>
             {lastRefreshed && (
               <span className="font-mono-code tabular-nums text-[11px]">
-                Refreshed: {lastRefreshed}
+                {t('diagnostics.refreshed', 'Refreshed:')} {lastRefreshed}
               </span>
             )}
           </div>
@@ -180,7 +182,7 @@ export default function SystemDiagnosticsModal({ isOpen, onClose }) {
                       : 'bg-danger-subtle text-danger border-[#FECACA]'
                   }`}
                 >
-                  {r.status ? 'ACTIVE' : 'DEGRADED'}
+                  {r.status ? t('diagnostics.active', 'ACTIVE') : t('diagnostics.degraded', 'DEGRADED')}
                 </span>
               </div>
             ))}

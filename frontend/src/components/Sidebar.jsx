@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function Sidebar({
   user,
@@ -16,6 +17,8 @@ export default function Sidebar({
   mobileOpen = false,
   onCloseMobile,
 }) {
+  const { t } = useLanguage();
+
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && mobileOpen && onCloseMobile) {
@@ -36,17 +39,17 @@ export default function Sidebar({
 
   const allNavGroups = [
     {
-      title: 'OPERATIONS',
+      title: t('nav.operations', 'OPERATIONS'),
       items: [
         {
           to: '/screening',
-          label: 'Screening',
+          label: t('nav.screening', 'Screening'),
           icon: ScanLine,
           roles: ['OFFICER', 'SUPERVISOR', 'ADMIN'],
         },
         {
           to: '/reviews',
-          label: 'Review Queue',
+          label: t('nav.reviews_queue', 'Review Queue'),
           icon: FileCheck2,
           badge: flaggedCount > 0 ? flaggedCount : null,
           roles: ['OFFICER', 'SUPERVISOR', 'ADMIN'],
@@ -54,28 +57,28 @@ export default function Sidebar({
       ],
     },
     {
-      title: 'MONITORING',
+      title: t('nav.monitoring', 'MONITORING'),
       items: [
         {
           to: '/audit',
-          label: 'Audit',
+          label: t('nav.audit', 'Audit'),
           icon: ScrollText,
           roles: ['SUPERVISOR', 'ANALYST', 'ADMIN'],
         },
         {
           to: '/analytics',
-          label: 'Analytics',
+          label: t('nav.analytics', 'Analytics'),
           icon: BarChart3,
           roles: ['SUPERVISOR', 'ANALYST', 'ADMIN'],
         },
       ],
     },
     {
-      title: 'STATION',
+      title: t('nav.station', 'STATION'),
       items: [
         {
           to: '/dashboard',
-          label: 'Station Overview',
+          label: t('nav.station_overview', 'Station Overview'),
           icon: LayoutDashboard,
           roles: ['OFFICER', 'SUPERVISOR', 'ANALYST', 'ADMIN'],
         },
@@ -162,12 +165,12 @@ export default function Sidebar({
                 className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-blue-600 dark:text-blue-400 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/20 rounded transition-colors"
               >
                 <ShieldCheck className="w-4 h-4 shrink-0 text-blue-500" />
-                <span>Admin Control Plane</span>
+                <span>{t('common.admin_control_plane', 'Admin Control Plane')}</span>
               </NavLink>
             ) : (
               <NavLink
                 to="/admin"
-                title="Admin Control Plane"
+                title={t('common.admin_control_plane', 'Admin Control Plane')}
                 className="flex items-center justify-center h-10 w-full text-blue-400 hover:bg-blue-500/10 rounded transition-colors"
               >
                 <ShieldCheck className="w-4 h-4" />
@@ -182,7 +185,7 @@ export default function Sidebar({
         <div className="px-4 py-3 border-t border-border mt-4 text-[11px] text-ink-secondary select-none">
           <div className="flex items-center gap-1.5 font-medium text-ink">
             <span className="w-1.5 h-1.5 rounded-full bg-success shrink-0" />
-            <span>Operational Lineage</span>
+            <span>{t('nav.operational_lineage', 'Operational Lineage')}</span>
           </div>
           <div className="font-mono-code text-[10px] text-ink-secondary mt-1">
             SHA-256 Chained
@@ -223,7 +226,7 @@ export default function Sidebar({
             {/* Mobile Drawer Header */}
             <div className="flex items-center justify-between px-4 h-14 border-b border-border">
               <div className="text-xs font-bold uppercase tracking-wider text-ink">
-                ECLIPSE Console
+                {t('login.console_title', 'ECLIPSE Console')}
               </div>
               <button
                 type="button"

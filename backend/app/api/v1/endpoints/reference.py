@@ -8,7 +8,7 @@ from app.db.models import BlacklistedDocument, ReferenceDocument, Officer
 from app.api.deps import get_current_user, require_roles
 
 router = APIRouter()
-blacklist_admin_guard = require_roles(["ADMIN", "SUPERVISOR"])
+blacklist_admin_guard = require_roles(["ADMIN"])
 
 class BlacklistCreateRequest(BaseModel):
     document_type: str  # 'PASSPORT', 'AADHAAR', 'DRIVING_LICENCE'
@@ -48,9 +48,13 @@ def get_blacklisted_documents(
     doc_type: Optional[str] = Query(None),
     query: Optional[str] = Query(None),
     limit: int = 50,
-    current_user: Officer = Depends(get_current_user),
+    current_user: Officer = Depends(blacklist_admin_guard),
     db: Session = Depends(get_db)
 ):
+    """
+    Returns lookout/blacklist documents.
+    Strictly restricted to authenticated personnel holding ADMIN role.
+    """
     q = db.query(BlacklistedDocument)
     if doc_type:
         q = q.filter(BlacklistedDocument.document_type == doc_type.upper())

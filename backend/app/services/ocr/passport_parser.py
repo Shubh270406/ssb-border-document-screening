@@ -34,9 +34,9 @@ class PassportParser(BaseDocumentParser):
                 "passport_number": {"value": meta_data.get("passport_number") or "NOT_DETECTED", "confidence": 0.97},
                 "name": {"value": meta_data.get("name") or "NOT_DETECTED", "confidence": 0.95},
                 "surname": {"value": meta_data.get("surname") or "NOT_DETECTED", "confidence": 0.95},
-                "nationality": {"value": meta_data.get("nationality", "INDIAN"), "confidence": 0.98},
+                "nationality": {"value": meta_data.get("nationality") or "NOT_DETECTED", "confidence": 0.98},
                 "dob": {"value": meta_data.get("dob") or "NOT_DETECTED", "confidence": 0.93},
-                "gender": {"value": meta_data.get("gender", "M"), "confidence": 0.95},
+                "gender": {"value": meta_data.get("gender") or "NOT_DETECTED", "confidence": 0.95},
                 "issue_date": {"value": meta_data.get("issue_date") or "NOT_DETECTED", "confidence": 0.91},
                 "expiry_date": {"value": meta_data.get("expiry_date") or "NOT_DETECTED", "confidence": 0.94},
                 "mrz_line1": {"value": meta_data.get("mrz_line1") or "NOT_DETECTED", "confidence": 0.98},
@@ -48,7 +48,7 @@ class PassportParser(BaseDocumentParser):
             "passport_number": {"value": "NOT_DETECTED", "confidence": 0.95},
             "name": {"value": "NOT_DETECTED", "confidence": 0.92},
             "surname": {"value": "NOT_DETECTED", "confidence": 0.90},
-            "nationality": {"value": "INDIAN", "confidence": 0.98},
+            "nationality": {"value": "NOT_DETECTED", "confidence": 0.0},
             "dob": {"value": "NOT_DETECTED", "confidence": 0.91},
             "gender": {"value": "NOT_DETECTED", "confidence": 0.95},
             "issue_date": {"value": "NOT_DETECTED", "confidence": 0.90},
@@ -62,6 +62,9 @@ class PassportParser(BaseDocumentParser):
         if len(mrz_lines) >= 2:
             fields["mrz_line1"]["value"] = mrz_lines[0]
             fields["mrz_line2"]["value"] = mrz_lines[1]
+            if "IND" in mrz_lines[0]:
+                fields["nationality"]["value"] = "INDIAN"
+                fields["nationality"]["confidence"] = 0.98
             mrz_parsed = parse_and_validate_mrz(mrz_lines)
             if mrz_parsed.get("valid_mrz"):
                 fields["passport_number"]["value"] = mrz_parsed.get("passport_number") or fields["passport_number"]["value"]
@@ -72,6 +75,10 @@ class PassportParser(BaseDocumentParser):
                 fields["dob"]["value"] = mrz_parsed.get("dob") or fields["dob"]["value"]
                 fields["expiry_date"]["value"] = mrz_parsed.get("expiry_date") or fields["expiry_date"]["value"]
                 fields["gender"]["value"] = mrz_parsed.get("gender") or fields["gender"]["value"]
+
+        if "REPUBLIC OF INDIA" in raw_text.upper() or "INDIAN" in raw_text.upper():
+            fields["nationality"]["value"] = "INDIAN"
+            fields["nationality"]["confidence"] = 0.95
 
         # Regex fallback for Passport Number in printed text
         p_match = re.search(r"([A-Z][0-9]{7})", raw_text)

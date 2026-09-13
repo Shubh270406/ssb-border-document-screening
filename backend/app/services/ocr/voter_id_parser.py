@@ -46,8 +46,8 @@ class VoterIDParser(BaseDocumentParser):
                 "voter_id_number": {"value": meta_data.get("voter_id_number") or meta_data.get("epic_number") or "NOT_DETECTED", "confidence": 0.96},
                 "father_husband_name": {"value": meta_data.get("father_name") or "NOT_DETECTED", "confidence": 0.90},
                 "dob": {"value": meta_data.get("dob") or "NOT_DETECTED", "confidence": 0.91},
-                "gender": {"value": meta_data.get("gender", "MALE"), "confidence": 0.95},
-                "assembly_constituency": {"value": meta_data.get("constituency", "NOT_DETECTED"), "confidence": 0.88}
+                "gender": {"value": meta_data.get("gender") or "NOT_DETECTED", "confidence": 0.95},
+                "assembly_constituency": {"value": meta_data.get("constituency") or "NOT_DETECTED", "confidence": 0.88}
             }
 
         fields = {

@@ -138,6 +138,16 @@ def get_system_status(db: Session = Depends(get_db)):
                 "status": storage_status,
                 "label": "Local Evidence Storage",
                 "details": storage_details
+            },
+            "forensics": {
+                "status": "READY",
+                "label": "Document Forensics Pipeline",
+                "details": "ELA, DCT Quantization Grid Analyzer, Canny Gradient Edge Discontinuity"
+            },
+            "audit_chain": {
+                "status": "READY" if db_connected else "DEGRADED",
+                "label": "Cryptographic Audit Ledger",
+                "details": "SHA-256 Chained Hash Ledger Verification"
             }
         }
     }

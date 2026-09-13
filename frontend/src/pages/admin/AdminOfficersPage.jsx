@@ -11,8 +11,10 @@ import {
 import { getOfficers, getCheckpoints, updateOfficer, createOfficer } from '../../services/api';
 import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
+import { useLanguage } from '../../context/LanguageContext';
 
 export default function AdminOfficersPage() {
+  const { t } = useLanguage();
   const [officers, setOfficers] = useState([]);
   const [checkpoints, setCheckpoints] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -121,17 +123,17 @@ export default function AdminOfficersPage() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
         <div>
-          <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-blue-400 font-semibold mb-1">
+          <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-accent font-semibold mb-1">
             <Users className="w-4 h-4" />
             <span>PERSONNEL REGISTRY // COMMAND AUTHORITY</span>
           </div>
-          <h1 className="text-xl font-bold text-white tracking-tight">
-            Security Personnel Directory
+          <h1 className="text-xl font-bold text-ink tracking-tight">
+            {t('admin.officers_title', 'Security Personnel Directory')}
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Manage authenticated border officers, terminal supervisors, intelligence analysts, and command administrators
+          <p className="text-xs text-ink-secondary mt-0.5">
+            {t('admin.officers_subtitle', 'Manage authenticated border officers, terminal supervisors, intelligence analysts, and command administrators')}
           </p>
         </div>
 
@@ -140,8 +142,8 @@ export default function AdminOfficersPage() {
             type="button"
             onClick={loadData}
             disabled={loading}
-            className="p-2 text-slate-400 hover:text-white rounded border border-slate-700 hover:bg-slate-800 transition-colors"
-            title="Refresh personnel list"
+            className="p-2 text-ink-secondary hover:text-ink rounded border border-border hover:bg-surface-alt transition-colors"
+            title={t('common.refresh', 'Refresh personnel list')}
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -150,34 +152,33 @@ export default function AdminOfficersPage() {
             size="sm"
             icon={Plus}
             onClick={() => setShowRegisterModal(true)}
-            className="bg-blue-600 hover:bg-blue-500 text-white"
           >
-            Register Personnel
+            {t('admin.register_officer', 'Register Personnel')}
           </Button>
         </div>
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-slate-900 border border-slate-800 rounded-lg p-3">
-        <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded px-2.5 py-1.5 flex-1 max-w-md">
-          <Search className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-surface border border-border rounded-lg p-3">
+        <div className="flex items-center gap-2 bg-surface-alt border border-border rounded px-2.5 py-1.5 flex-1 max-w-md">
+          <Search className="w-3.5 h-3.5 text-ink-tertiary shrink-0" />
           <input
             type="text"
             placeholder="Search by badge, name, or checkpoint facility…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="bg-transparent border-none outline-none text-xs w-full text-white placeholder:text-slate-500 font-sans"
+            className="bg-transparent border-none outline-none text-xs w-full text-ink placeholder:text-ink-tertiary font-sans"
           />
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto">
-          <div className="flex items-center gap-1.5 text-xs text-slate-400">
-            <Filter className="w-3.5 h-3.5 text-slate-500" />
-            <span className="text-[11px] uppercase font-mono">Role:</span>
+          <div className="flex items-center gap-1.5 text-xs text-ink-secondary">
+            <Filter className="w-3.5 h-3.5 text-ink-tertiary" />
+            <span className="text-[11px] uppercase font-mono">{t('common.role', 'Role')}:</span>
             <select
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value)}
-              className="bg-slate-950 border border-slate-800 rounded text-xs px-2 py-1 text-slate-200 outline-none"
+              className="bg-surface-alt border border-border rounded text-xs px-2 py-1 text-ink outline-none"
             >
               <option value="ALL">All Roles</option>
               <option value="OFFICER">Officer</option>
@@ -187,46 +188,46 @@ export default function AdminOfficersPage() {
             </select>
           </div>
 
-          <div className="flex items-center gap-1.5 text-xs text-slate-400 ml-2">
-            <span className="text-[11px] uppercase font-mono">Status:</span>
+          <div className="flex items-center gap-1.5 text-xs text-ink-secondary ml-2">
+            <span className="text-[11px] uppercase font-mono">{t('common.status', 'Status')}:</span>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-slate-950 border border-slate-800 rounded text-xs px-2 py-1 text-slate-200 outline-none"
+              className="bg-surface-alt border border-border rounded text-xs px-2 py-1 text-ink outline-none"
             >
               <option value="ALL">All Status</option>
-              <option value="ACTIVE">Active</option>
-              <option value="SUSPENDED">Suspended</option>
+              <option value="ACTIVE">{t('common.active', 'Active')}</option>
+              <option value="SUSPENDED">{t('common.suspended', 'Suspended')}</option>
             </select>
           </div>
         </div>
       </div>
 
       {/* Directory Table */}
-      <div className="rounded-lg bg-slate-900 border border-slate-800 overflow-hidden shadow-sm">
+      <div className="rounded-lg bg-surface border border-border overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-800 bg-slate-950/60 text-[10.5px] uppercase tracking-wider text-slate-500 font-mono">
-                <th className="px-4 py-3 font-medium">Badge ID</th>
-                <th className="px-4 py-3 font-medium">Full Name</th>
-                <th className="px-4 py-3 font-medium">Clearance Role</th>
-                <th className="px-4 py-3 font-medium">Assigned Checkpoint Unit</th>
-                <th className="px-4 py-3 font-medium">Account Status</th>
-                <th className="px-4 py-3 font-medium text-right">Actions</th>
+              <tr className="border-b border-border bg-surface-alt text-[10.5px] uppercase tracking-wider text-ink-tertiary font-mono">
+                <th className="px-4 py-3 font-medium">{t('common.badge_id', 'Badge ID')}</th>
+                <th className="px-4 py-3 font-medium">{t('common.full_name', 'Full Name')}</th>
+                <th className="px-4 py-3 font-medium">{t('common.role', 'Clearance Role')}</th>
+                <th className="px-4 py-3 font-medium">{t('common.checkpoint', 'Assigned Checkpoint Unit')}</th>
+                <th className="px-4 py-3 font-medium">{t('common.status', 'Account Status')}</th>
+                <th className="px-4 py-3 font-medium text-right">{t('common.actions', 'Actions')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-border">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-slate-500">
+                  <td colSpan={6} className="px-4 py-12 text-center text-ink-tertiary">
                     Loading personnel records…
                   </td>
                 </tr>
               ) : filteredOfficers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-slate-500">
-                    No security personnel records match the specified filters.
+                  <td colSpan={6} className="px-4 py-12 text-center text-ink-tertiary">
+                    {t('common.no_records', 'No security personnel records match the specified filters.')}
                   </td>
                 </tr>
               ) : (
@@ -235,32 +236,32 @@ export default function AdminOfficersPage() {
                   const isUpdating = updatingId === officer.id;
 
                   return (
-                    <tr key={officer.id || officer.badge_id} className="hover:bg-slate-800/40 transition-colors">
-                      <td className="px-4 py-3 font-mono font-bold text-white whitespace-nowrap">
+                    <tr key={officer.id || officer.badge_id} className="hover:bg-surface-alt transition-colors">
+                      <td className="px-4 py-3 font-mono font-bold text-ink whitespace-nowrap">
                         {officer.badge_id}
                       </td>
-                      <td className="px-4 py-3 font-semibold text-slate-200 whitespace-nowrap">
+                      <td className="px-4 py-3 font-semibold text-ink whitespace-nowrap">
                         {officer.full_name}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span
                           className={`font-mono text-[10px] px-2 py-0.5 rounded font-semibold border ${
                             officer.role === 'ADMIN'
-                              ? 'bg-blue-950 text-blue-300 border-blue-800'
+                              ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30'
                               : officer.role === 'SUPERVISOR'
-                              ? 'bg-amber-950 text-amber-300 border-amber-800'
+                              ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
                               : officer.role === 'ANALYST'
-                              ? 'bg-purple-950 text-purple-300 border-purple-800'
-                              : 'bg-slate-800 text-slate-300 border-slate-700'
+                              ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/30'
+                              : 'bg-surface-alt text-ink-secondary border-border'
                           }`}
                         >
                           {officer.role}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-slate-300">
+                      <td className="px-4 py-3 text-ink-secondary">
                         <div>{officer.checkpoint_location || 'Multi-Terminal Assignment'}</div>
                         {Array.isArray(officer.assigned_checkpoints) && officer.assigned_checkpoints.length > 1 && (
-                          <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                          <div className="text-[10px] font-mono text-ink-tertiary mt-0.5">
                             {officer.assigned_checkpoints.length} authorized facilities
                           </div>
                         )}
@@ -269,14 +270,14 @@ export default function AdminOfficersPage() {
                         <span
                           className={`inline-flex items-center gap-1.5 font-mono text-[10.5px] px-2 py-0.5 rounded font-semibold ${
                             isActive
-                              ? 'bg-emerald-950/70 text-emerald-400 border border-emerald-800/60'
-                              : 'bg-red-950/70 text-red-400 border border-red-800/60'
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                              : 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30'
                           }`}
                         >
                           {isActive ? (
-                            <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                            <CheckCircle2 className="w-3 h-3 text-emerald-500" />
                           ) : (
-                            <AlertOctagon className="w-3 h-3 text-red-400" />
+                            <AlertOctagon className="w-3 h-3 text-red-500" />
                           )}
                           <span>{officer.status || 'ACTIVE'}</span>
                         </span>
@@ -288,8 +289,8 @@ export default function AdminOfficersPage() {
                           disabled={isUpdating}
                           className={`text-xs px-2.5 py-1 rounded font-medium border transition-colors cursor-pointer ${
                             isActive
-                              ? 'border-slate-700 text-slate-400 hover:text-red-400 hover:border-red-800 hover:bg-red-950/30'
-                              : 'border-emerald-800 text-emerald-400 hover:bg-emerald-950/30'
+                              ? 'border-border text-ink-secondary hover:text-danger hover:border-danger/40 hover:bg-danger-subtle'
+                              : 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10'
                           }`}
                         >
                           {isUpdating ? 'Saving…' : isActive ? 'Suspend Account' : 'Reactivate'}
@@ -308,7 +309,7 @@ export default function AdminOfficersPage() {
       <Modal
         isOpen={showRegisterModal}
         onClose={() => setShowRegisterModal(false)}
-        title="Register Security Personnel Account"
+        title={t('admin.register_officer', 'Register Security Personnel Account')}
         size="md"
         actions={
           <>
@@ -316,31 +317,29 @@ export default function AdminOfficersPage() {
               variant="secondary"
               size="sm"
               onClick={() => setShowRegisterModal(false)}
-              className="bg-slate-800 text-slate-200 border-slate-700"
             >
-              Cancel
+              {t('common.cancel', 'Cancel')}
             </Button>
             <Button
               variant="primary"
               size="sm"
               loading={modalSubmitting}
               onClick={handleRegisterSubmit}
-              className="bg-blue-600 hover:bg-blue-500 text-white"
             >
-              Confirm Registration
+              {t('common.confirm', 'Confirm Registration')}
             </Button>
           </>
         }
       >
         {modalError && (
-          <div className="p-2.5 bg-red-950/60 border border-red-800 rounded text-xs text-red-300 mb-3">
+          <div className="p-2.5 bg-danger-subtle border border-danger/30 rounded text-xs text-danger mb-3">
             {modalError}
           </div>
         )}
 
-        <form onSubmit={handleRegisterSubmit} className="flex flex-col gap-3 text-xs text-slate-300">
+        <form onSubmit={handleRegisterSubmit} className="flex flex-col gap-3 text-xs text-ink">
           <div>
-            <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+            <label className="block text-[11px] font-semibold text-ink-secondary mb-1">
               Badge Identifier (Unique)
             </label>
             <input
@@ -349,12 +348,12 @@ export default function AdminOfficersPage() {
               placeholder="e.g. SSB-7799"
               value={newBadgeId}
               onChange={(e) => setNewBadgeId(e.target.value)}
-              className="w-full p-2 border border-slate-700 rounded bg-slate-950 text-white font-mono outline-none focus:border-blue-500"
+              className="w-full p-2 border border-border rounded bg-surface-alt text-ink font-mono outline-none focus:border-accent"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+            <label className="block text-[11px] font-semibold text-ink-secondary mb-1">
               Personnel Full Name & Rank
             </label>
             <input
@@ -363,19 +362,19 @@ export default function AdminOfficersPage() {
               placeholder="e.g. Inspector R. K. Sharma"
               value={newFullName}
               onChange={(e) => setNewFullName(e.target.value)}
-              className="w-full p-2 border border-slate-700 rounded bg-slate-950 text-white outline-none focus:border-blue-500"
+              className="w-full p-2 border border-border rounded bg-surface-alt text-ink outline-none focus:border-accent"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+              <label className="block text-[11px] font-semibold text-ink-secondary mb-1">
                 Clearance Role
               </label>
               <select
                 value={newRole}
                 onChange={(e) => setNewRole(e.target.value)}
-                className="w-full p-2 border border-slate-700 rounded bg-slate-950 text-white outline-none focus:border-blue-500 font-mono"
+                className="w-full p-2 border border-border rounded bg-surface-alt text-ink outline-none focus:border-accent font-mono"
               >
                 <option value="OFFICER">OFFICER (Station Inspection)</option>
                 <option value="SUPERVISOR">SUPERVISOR (Review Queue)</option>
@@ -385,13 +384,13 @@ export default function AdminOfficersPage() {
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+              <label className="block text-[11px] font-semibold text-ink-secondary mb-1">
                 Primary Checkpoint Unit
               </label>
               <select
                 value={newCheckpointId}
                 onChange={(e) => setNewCheckpointId(e.target.value)}
-                className="w-full p-2 border border-slate-700 rounded bg-slate-950 text-white outline-none focus:border-blue-500"
+                className="w-full p-2 border border-border rounded bg-surface-alt text-ink outline-none focus:border-accent"
               >
                 {checkpoints.map((cp) => (
                   <option key={cp.id} value={cp.id}>
@@ -403,7 +402,7 @@ export default function AdminOfficersPage() {
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+            <label className="block text-[11px] font-semibold text-ink-secondary mb-1">
               Initial Account Password (Argon2id Hashed)
             </label>
             <input
@@ -412,7 +411,7 @@ export default function AdminOfficersPage() {
               placeholder="Enter secure initial password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full p-2 border border-slate-700 rounded bg-slate-950 text-white outline-none focus:border-blue-500 font-mono"
+              className="w-full p-2 border border-border rounded bg-surface-alt text-ink outline-none focus:border-accent font-mono"
             />
           </div>
         </form>

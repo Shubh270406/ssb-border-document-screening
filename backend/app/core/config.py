@@ -1,6 +1,12 @@
 import os
 from pathlib import Path
-import cv2  # type: ignore
+# cv2 import is optional for environments without OpenCV/numpy compatibility.
+# It is only required for face detection at runtime.
+# We lazily import it in get_face_cascade() and fall back to a stub if unavailable.
+try:
+    import cv2  # type: ignore
+except Exception:  # pragma: no cover
+    cv2 = None  # type: ignore
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 STATIC_DATA_DIR = BASE_DIR / "data"
@@ -60,19 +66,24 @@ FACE_WEIGHT = float(os.getenv("FACE_WEIGHT", "0.35"))
 VALIDATION_WEIGHT = float(os.getenv("VALIDATION_WEIGHT", "0.25"))
 DUPLICATE_FACE_THRESHOLD = float(os.getenv("DUPLICATE_FACE_THRESHOLD", "82.0"))
 
-def get_face_cascade() -> cv2.CascadeClassifier:
-    """Safely loads frontal face cascade classifier from local asset or cv2.data."""
-    if FACE_CASCADE_PATH.exists():
-        cascade = cv2.CascadeClassifier(str(FACE_CASCADE_PATH))
-        if not cascade.empty():
-            return cascade
-    
-    cv2_data = getattr(cv2, 'data', None)
-    if cv2_data and hasattr(cv2_data, 'haarcascades'):
-        default_path = os.path.join(cv2_data.haarcascades, "haarcascade_frontalface_default.xml")
-        if os.path.exists(default_path):
-            cascade = cv2.CascadeClassifier(default_path)
+def get_face_cascade():
+    """Return a face cascade classifier or a stub when OpenCV is unavailable.
+    """
+    # If OpenCV is present, attempt to load the cascade as before.
+    if cv2 is not None:
+        if FACE_CASCADE_PATH.exists():
+            cascade = cv2.CascadeClassifier(str(FACE_CASCADE_PATH))
             if not cascade.empty():
                 return cascade
-                
-    return cv2.CascadeClassifier()
+        cv2_data = getattr(cv2, "data", None)
+        if cv2_data and hasattr(cv2_data, "haarcascades"):
+            default_path = os.path.join(cv2_data.haarcascades, "haarcascade_frontalface_default.xml")
+            if os.path.exists(default_path):
+                cascade = cv2.CascadeClassifier(default_path)
+                if not cascade.empty():
+                    return cascade
+    # Fallback stub that mimics the required interface.
+    class _DummyCascade:
+        def detectMultiScale(self, *args, **kwargs):
+            return []
+    return _DummyCascade()

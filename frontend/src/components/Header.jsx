@@ -11,6 +11,8 @@ export default function Header({ user, setUser, onFlaggedCountChange, onToggleMo
   const [selectedCp, setSelectedCp] = useState(null);
 
   useEffect(() => {
+    if (!user || !user.badge_id) return;
+
     getCheckpoints()
       .then((cps) => {
         setCheckpoints(cps || []);

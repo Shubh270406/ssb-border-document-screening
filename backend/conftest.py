@@ -1,12 +1,31 @@
 import os
 import sys
+import tempfile
 import uuid
+from pathlib import Path
 from datetime import datetime, timezone, timedelta
 import pytest
 from starlette.testclient import TestClient as StarletteTestClient
 
 # Ensure backend root directory is in sys.path
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
+
+# Ensure tests execute in an isolated sandbox and never pollute the canonical seed database
+_test_runtime_dir = Path(tempfile.gettempdir()) / f"sih_test_runtime_{os.getpid()}"
+_test_runtime_dir.mkdir(parents=True, exist_ok=True)
+_test_db_file = _test_runtime_dir / "sih_screening.db"
+if _test_db_file.exists():
+    try:
+        _test_db_file.unlink()
+    except OSError:
+        pass
+
+os.environ["RUNTIME_DATA_DIR"] = str(_test_runtime_dir)
+
+from app.db.init_db import init_db
+
+# Ensure all database migrations and seed records are active in the isolated runtime database
+init_db()
 
 from app.main import app
 from app.core.database import SessionLocal

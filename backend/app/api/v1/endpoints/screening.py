@@ -2,6 +2,7 @@ import os
 import time
 import json
 import uuid
+import hashlib
 import cv2  # type: ignore
 import numpy as np
 from typing import Tuple, Dict, Any, List, Optional
@@ -223,6 +224,19 @@ async def scan_document(
             fallback_dir = Path(os.path.dirname(UPLOAD_DIR)) / "sample_documents"
             sidecar_src = fallback_dir / f"{orig_base}.meta.json"
 
+        # Content-hash lookup if sidecar not found by filename (e.g. sample uploaded with generic name)
+        if not sidecar_src.exists() and SAMPLE_DOCUMENTS_DIR.exists():
+            upload_hash = hashlib.sha256(doc_bytes).hexdigest()
+            for sample_img in SAMPLE_DOCUMENTS_DIR.glob("*.jpg"):
+                try:
+                    if hashlib.sha256(sample_img.read_bytes()).hexdigest() == upload_hash:
+                        possible_sidecar = SAMPLE_DOCUMENTS_DIR / f"{sample_img.name}.meta.json"
+                        if possible_sidecar.exists():
+                            sidecar_src = possible_sidecar
+                            break
+                except Exception:
+                    pass
+
         if sidecar_src.exists():
             try:
                 with open(sidecar_src, "r") as fs, open(doc_path + ".meta.json", "w") as fd:
@@ -292,9 +306,11 @@ async def scan_document(
     # 5. Module: Traveler Biometrics, Face Crop, Similarity, Liveness & Reference Matching
     t_bio_start = time.perf_counter()
     live_photo_path = None
+    live_face_crop = None
+    live_face_emb = None
     similarity_score = 0.0
-    liveness_passed = True
-    liveness_msg = "Live verification not performed"
+    liveness_passed = None
+    liveness_msg = "Live biometric verification not requested in DOCUMENT ONLY mode"
     liveness_steps = None
     duplicate_flag = False
     dup_doc = None
@@ -314,6 +330,9 @@ async def scan_document(
             )
 
         live_face_crop = face_service.crop_face(live_np)
+        if live_face_crop is not None:
+            live_face_emb = face_service.compute_embedding(live_face_crop)
+
         challenge_state = None
         if liveness_telemetry:
             try:
@@ -381,8 +400,10 @@ async def scan_document(
                             })
 
     # Duplicate Identity check ONLY when document is provided with conflicting record
-    if effective_mode in ["FULL", "SYNTHETIC"] and doc_face_emb is not None and doc_number and doc_number != "NOT_DETECTED":
-        duplicate_flag, dup_doc = check_duplicate_identity(db, doc_face_emb, doc_number)
+    if effective_mode in ["FULL", "SYNTHETIC"]:
+        bio_emb_to_check = live_face_emb if live_face_emb is not None else doc_face_emb
+        if bio_emb_to_check is not None and doc_number and doc_number != "NOT_DETECTED":
+            duplicate_flag, dup_doc = check_duplicate_identity(db, bio_emb_to_check, doc_number)
 
     biometrics_seconds = round(time.perf_counter() - t_bio_start, 3)
 
@@ -405,7 +426,8 @@ async def scan_document(
         face_match_score=similarity_score,
         liveness_passed=liveness_passed,
         duplicate_flag=duplicate_flag,
-        screening_mode=effective_mode
+        screening_mode=effective_mode,
+        liveness_steps=liveness_steps
     )
     risk_seconds = round(time.perf_counter() - t_risk_start, 3)
     total_seconds = round(time.perf_counter() - t_global_start, 3)
@@ -416,7 +438,7 @@ async def scan_document(
     total_time_ms = round(total_seconds * 1000.0, 1)
 
     # 7. Create Cryptographic SHA-256 Audit Log Record
-    last_log = db.query(ScreeningLog).order_by(ScreeningLog.timestamp.desc()).first()
+    last_log = db.query(ScreeningLog).order_by(ScreeningLog.timestamp.desc(), ScreeningLog.id.desc()).first()
     prev_hash = last_log.record_hash if last_log else GENESIS_HASH
 
     screening_id = str(uuid.uuid4())
@@ -434,6 +456,20 @@ async def scan_document(
         officer_decision="PENDING",
         prev_log_hash=prev_hash
     )
+
+    # Formulate face verification status and provenance
+    if effective_mode == "DOCUMENT_ONLY":
+        final_similarity = None
+        final_match_status = "NOT_RUN"
+    elif effective_mode == "BIOMETRIC_ONLY":
+        final_similarity = None
+        final_match_status = "NOT_RUN" if not reference_match_flag else "MATCH"
+    else:
+        final_similarity = similarity_score
+        final_match_status = "MATCH" if similarity_score >= 70.0 else "REVIEW" if similarity_score >= 50.0 else "MISMATCH"
+
+    is_synth_screening = bool(scenario_key or effective_mode == "SYNTHETIC" or document_source == "synthetic" or live_source == "synthetic")
+    source_type_val = "SYNTHETIC" if is_synth_screening else "OPERATIONAL"
 
     log_entry = ScreeningLog(
         id=screening_id,
@@ -456,6 +492,13 @@ async def scan_document(
         officer_decision="PENDING",
         prev_log_hash=prev_hash,
         record_hash=record_hash,
+        screening_mode=effective_mode,
+        is_synthetic=is_synth_screening,
+        source_type=source_type_val,
+        system_recommendation=risk_summary.get("recommendation", "APPROVE"),
+        liveness_passed=liveness_passed if live_photo_file else None,
+        biometric_match_status=final_match_status,
+        reference_match_json=json.dumps(reference_match_details) if reference_match_details else None,
         processing_time_ms=total_time_ms,
         ocr_time_ms=ocr_time_ms,
         forensics_time_ms=forensics_time_ms,
@@ -485,27 +528,24 @@ async def scan_document(
         )
         db.add(forensic_rep)
 
-    # Register face embedding for future duplicate identity lookups (Document mode only)
-    if doc_number and holder_name and doc_face_emb is not None and not np.all(doc_face_emb == 0):
-        biometric = TravelerBiometric(
-            id=str(uuid.uuid4()),
-            document_number=doc_number,
-            holder_name=holder_name,
-            face_embedding=doc_face_emb.tobytes(),
-            embedding_engine=face_service.get_active_engine_name(),
-            embedding_dimension=len(doc_face_emb)
-        )
-        db.add(biometric)
+    # Register face embedding for future duplicate identity lookups (Document mode only, operational only)
+    if doc_number and holder_name and doc_face_emb is not None and not np.all(doc_face_emb == 0) and not is_synth_screening:
+        clean_doc_num = str(doc_number).strip().replace(" ", "").replace("-", "").upper()
+        existing_bio = db.query(TravelerBiometric).filter(
+            TravelerBiometric.document_number == clean_doc_num
+        ).first()
+        if not existing_bio:
+            biometric = TravelerBiometric(
+                id=str(uuid.uuid4()),
+                document_number=clean_doc_num,
+                holder_name=holder_name,
+                face_embedding=doc_face_emb.tobytes(),
+                embedding_engine=face_service.get_active_engine_name(),
+                embedding_dimension=len(doc_face_emb)
+            )
+            db.add(biometric)
 
     db.commit()
-
-    # Formulate face verification status
-    if effective_mode in ["BIOMETRIC_ONLY", "DOCUMENT_ONLY"]:
-        final_similarity = None
-        final_match_status = "NOT_RUN"
-    else:
-        final_similarity = similarity_score
-        final_match_status = "MATCH" if similarity_score >= 70.0 else "REVIEW" if similarity_score >= 50.0 else "MISMATCH"
 
     return ScreeningResponse(
         screening_id=screening_id,
@@ -527,8 +567,8 @@ async def scan_document(
             "similarity_score": final_similarity,
             "match_status": final_match_status,
             "engine": face_service.get_active_engine_name(),
-            "liveness_passed": liveness_passed,
-            "liveness_details": liveness_msg,
+            "liveness_passed": liveness_passed if live_photo_file else None,
+            "liveness_details": liveness_msg if live_photo_file else "Biometric cross-matching not performed in DOCUMENT ONLY mode",
             "liveness_steps": liveness_steps,
             "duplicate_identity_flag": duplicate_flag,
             "duplicate_matched_doc": dup_doc,
@@ -613,25 +653,32 @@ def record_officer_decision(
     )
     log_entry.record_hash = updated_hash
 
-    # Propagate hash continuity to any subsequent records in chronological order
-    subsequent_logs = db.query(ScreeningLog).filter(ScreeningLog.timestamp > log_entry.timestamp).order_by(ScreeningLog.timestamp.asc()).all()
-    curr_prev_hash = updated_hash
-    for sub_log in subsequent_logs:
-        sub_log.prev_log_hash = curr_prev_hash
-        sub_hash = compute_record_hash(
-            record_id=sub_log.id,
-            timestamp_str=str(sub_log.timestamp),
-            checkpoint_location=sub_log.checkpoint_location,
-            officer_id=sub_log.officer_id or "",
-            document_type=sub_log.document_type,
-            document_number=sub_log.document_number or "",
-            overall_risk_score=sub_log.overall_risk_score,
-            risk_level=sub_log.risk_level,
-            officer_decision=sub_log.officer_decision or "PENDING",
-            prev_log_hash=curr_prev_hash
-        )
-        sub_log.record_hash = sub_hash
-        curr_prev_hash = sub_hash
+    # Propagate hash continuity to ALL subsequent records in deterministic order
+    all_logs = db.query(ScreeningLog).order_by(ScreeningLog.timestamp.asc(), ScreeningLog.id.asc()).all()
+    target_idx = None
+    for idx, log in enumerate(all_logs):
+        if log.id == log_entry.id:
+            target_idx = idx
+            break
+
+    if target_idx is not None:
+        curr_prev_hash = updated_hash
+        for sub_log in all_logs[target_idx + 1:]:
+            sub_log.prev_log_hash = curr_prev_hash
+            sub_hash = compute_record_hash(
+                record_id=sub_log.id,
+                timestamp_str=str(sub_log.timestamp),
+                checkpoint_location=sub_log.checkpoint_location,
+                officer_id=sub_log.officer_id or "",
+                document_type=sub_log.document_type,
+                document_number=sub_log.document_number or "",
+                overall_risk_score=sub_log.overall_risk_score,
+                risk_level=sub_log.risk_level,
+                officer_decision=sub_log.officer_decision or "PENDING",
+                prev_log_hash=curr_prev_hash
+            )
+            sub_log.record_hash = sub_hash
+            curr_prev_hash = sub_hash
 
     db.commit()
 
@@ -673,7 +720,7 @@ async def upload_document(
     # Calculate average confidence
     fields = ocr_result["extracted_fields"]
     confs = [f.get("confidence", 0.0) for f in fields.values() if isinstance(f, dict) and f.get("value") != "NOT_DETECTED"]
-    avg_conf = round(float(np.mean(confs)) * 100.0, 1) if confs else 92.5
+    avg_conf = round(float(np.mean(confs)) * 100.0, 1) if confs else 0.0
 
     mrz_detected = ocr_result["document_type"] == "PASSPORT" and any("P<" in line for line in ocr_result.get("raw_text", "").splitlines())
     validation_flags = ocr_result.get("validation_flags", [])

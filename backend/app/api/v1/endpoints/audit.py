@@ -254,23 +254,26 @@ def export_audit_logs_csv(
 
 @router.get("/verify-chain", response_model=AuditChainVerificationResponse)
 def verify_log_integrity(
-    current_user: Officer = Depends(require_roles(["SUPERVISOR", "ANALYST", "ADMIN"])),
+    current_user: Officer = Depends(require_roles(["OFFICER", "SUPERVISOR", "ANALYST", "ADMIN"])),
     db: Session = Depends(get_db)
 ):
     """
     Verifies full SHA-256 cryptographic provenance and linkage of all screening logs.
     Detects record tampering, hash alterations, deletions, and link breakages.
-    Restricted to SUPERVISOR, ANALYST, and ADMIN personnel.
+    Accessible to all authenticated operational personnel (OFFICER, SUPERVISOR, ANALYST, ADMIN).
     """
-    logs = db.query(ScreeningLog).order_by(ScreeningLog.timestamp.asc()).all()
+    logs = db.query(ScreeningLog).order_by(ScreeningLog.timestamp.asc(), ScreeningLog.id.asc()).all()
     is_valid, msg, total_records, first_invalid_id = verify_audit_chain(logs)
     now_iso = datetime.now(timezone.utc).isoformat()
     
     return AuditChainVerificationResponse(
         valid=is_valid,
         is_valid=is_valid,
+        chain_verified=bool(is_valid and total_records > 0),
         records_checked=total_records,
+        verified_records=total_records,
         total_records=total_records,
+        error_count=0 if is_valid else 1,
         verification_timestamp=now_iso,
         first_invalid_record=first_invalid_id,
         first_invalid_record_id=first_invalid_id,

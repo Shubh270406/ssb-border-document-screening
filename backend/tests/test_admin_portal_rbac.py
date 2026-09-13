@@ -1,3 +1,4 @@
+import uuid
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
@@ -165,3 +166,78 @@ def test_revoked_admin_token_rejected(admin_token):
     # Subsequent admin request must fail with 401
     resp = client.get("/api/v1/officers", headers={"Authorization": f"Bearer {admin_token}"})
     assert resp.status_code == 401
+
+
+# ==============================================================================
+# 7. Admin Lookout Watchlist RBAC Enforcements (/reference/blacklist)
+# ==============================================================================
+
+def test_unauthenticated_blacklist_endpoints():
+    get_resp = client.get("/api/v1/reference/blacklist")
+    assert get_resp.status_code == 401
+    post_resp = client.post("/api/v1/reference/blacklist", json={
+        "document_type": "PASSPORT",
+        "document_number": "T9999999",
+        "reason": "Test"
+    })
+    assert post_resp.status_code == 401
+
+def test_officer_forbidden_from_reading_blacklist(officer_token):
+    resp = client.get("/api/v1/reference/blacklist", headers={"Authorization": f"Bearer {officer_token}"})
+    assert resp.status_code == 403
+    assert "ADMIN" in resp.json()["detail"]
+
+def test_officer_forbidden_from_mutating_blacklist(officer_token):
+    resp = client.post("/api/v1/reference/blacklist", json={
+        "document_type": "PASSPORT",
+        "document_number": "T9999991",
+        "reason": "Unauthorized officer mutation"
+    }, headers={"Authorization": f"Bearer {officer_token}"})
+    assert resp.status_code == 403
+    assert "ADMIN" in resp.json()["detail"]
+
+def test_supervisor_forbidden_from_reading_blacklist(supervisor_token):
+    resp = client.get("/api/v1/reference/blacklist", headers={"Authorization": f"Bearer {supervisor_token}"})
+    assert resp.status_code == 403
+    assert "ADMIN" in resp.json()["detail"]
+
+def test_supervisor_forbidden_from_mutating_blacklist(supervisor_token):
+    resp = client.post("/api/v1/reference/blacklist", json={
+        "document_type": "PASSPORT",
+        "document_number": "T9999992",
+        "reason": "Unauthorized supervisor mutation"
+    }, headers={"Authorization": f"Bearer {supervisor_token}"})
+    assert resp.status_code == 403
+    assert "ADMIN" in resp.json()["detail"]
+
+def test_analyst_forbidden_from_reading_blacklist(analyst_token):
+    resp = client.get("/api/v1/reference/blacklist", headers={"Authorization": f"Bearer {analyst_token}"})
+    assert resp.status_code == 403
+    assert "ADMIN" in resp.json()["detail"]
+
+def test_analyst_forbidden_from_mutating_blacklist(analyst_token):
+    resp = client.post("/api/v1/reference/blacklist", json={
+        "document_type": "PASSPORT",
+        "document_number": "T9999993",
+        "reason": "Unauthorized analyst mutation"
+    }, headers={"Authorization": f"Bearer {analyst_token}"})
+    assert resp.status_code == 403
+    assert "ADMIN" in resp.json()["detail"]
+
+def test_admin_allowed_reading_blacklist():
+    token = get_auth_token("SSB-0001", "admin123")
+    resp = client.get("/api/v1/reference/blacklist?limit=10", headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 200
+    assert isinstance(resp.json(), list)
+
+def test_admin_allowed_mutating_blacklist():
+    token = get_auth_token("SSB-0001", "admin123")
+    test_doc_num = f"Z{uuid.uuid4().hex[:7].upper()}"
+    resp = client.post("/api/v1/reference/blacklist", json={
+        "document_type": "PASSPORT",
+        "document_number": test_doc_num,
+        "holder_name": "TEST SUSPECT",
+        "reason": "Automated security test entry"
+    }, headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 201
+    assert resp.json()["document_number"] == test_doc_num

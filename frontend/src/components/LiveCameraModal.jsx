@@ -14,45 +14,55 @@ import {
   ArrowLeft,
   ArrowRight,
   UserCheck,
+  AlertTriangle,
 } from 'lucide-react';
 import Button from './ui/Button';
+import { useLanguage } from '../context/LanguageContext';
 
 const CHALLENGES = [
   {
     id: 'CENTER',
     title: 'Center Face in Guide',
-    hint: 'Position your face inside the guide oval and hold steady for alignment',
+    hint: 'Position face inside the oval and hold steady',
     icon: UserCheck,
   },
   {
     id: 'TURN_LEFT',
-    title: 'Turn Head Left',
-    hint: 'Gently turn your head toward your left shoulder',
+    title: 'Turn Head Left & Return',
+    hint: 'Turn head toward left shoulder, then return to center',
     icon: ArrowLeft,
   },
   {
     id: 'TURN_RIGHT',
-    title: 'Turn Head Right',
-    hint: 'Gently turn your head toward your right shoulder',
+    title: 'Turn Head Right & Return',
+    hint: 'Turn head toward right shoulder, then return to center',
     icon: ArrowRight,
   },
   {
     id: 'FOUR_BLINKS',
     title: 'Blink 4 Times Naturally',
-    hint: 'Blink your eyes 4 times at normal speed (debounced eye transition check)',
+    hint: 'Blink eyes 4 times at normal speed (temporal open/close check)',
     icon: Eye,
   },
 ];
 
-export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
+export default function LiveCameraModal({
+  isOpen,
+  onClose,
+  onCapture,
+  isTrainingMode = false,
+}) {
+  const { t } = useLanguage();
   // Master State Machine:
   // IDLE -> CAMERA_STARTING -> FACE_SEARCH -> CHALLENGE_EVALUATING -> CAPTURE_READY -> COMPLETED | ERROR
   const [cameraState, setCameraState] = useState('IDLE');
   const [currentChallengeIdx, setCurrentChallengeIdx] = useState(0);
   const [challengeProgress, setChallengeProgress] = useState(0);
+  const [subPrompt, setSubPrompt] = useState('');
   const [blinkCount, setBlinkCount] = useState(0);
   const [stepStatuses, setStepStatuses] = useState(['PENDING', 'PENDING', 'PENDING', 'PENDING']);
   const [isManualOverride, setIsManualOverride] = useState(false);
+  const [isSimulatedMode, setIsSimulatedMode] = useState(false);
 
   const [errorMessage, setErrorMessage] = useState('');
   const [errorType, setErrorType] = useState('');
@@ -78,7 +88,7 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
   });
   const [activeResolution, setActiveResolution] = useState({ width: 0, height: 0, label: '' });
 
-  // Telemetry HUD state
+  // Real-time Facial Geometry Telemetry
   const [telemetry, setTelemetry] = useState({
     fps: 0,
     yawDelta: 0,
@@ -86,7 +96,7 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
     skinCoverage: 0,
     lighting: 0,
     faceCentered: false,
-    eyeVariance: 0,
+    eyeEnergy: 0,
     eyeState: 'OPEN',
     blinksCounted: 0,
   });
@@ -97,16 +107,24 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
   const analysisCanvasRef = useRef(null);
   const prevImageDataRef = useRef(null);
   const simulationTimerRef = useRef(null);
-  const challengeStartTimeRef = useRef(0);
-  const lastFpsTimeRef = useRef(0);
-  const frameCountRef = useRef(0);
 
-  // Eye blink detection refs
+  // Challenge transition refs
+  const centerHoldStartRef = useRef(0);
+  const hasTurnedLeftRef = useRef(false);
+  const leftHoldStartRef = useRef(0);
+  const hasTurnedRightRef = useRef(false);
+  const rightHoldStartRef = useRef(0);
+
+  // Eye blink detection refs (Temporal transition tracking)
   const eyeClosedRef = useRef(false);
   const eyeClosedTimeRef = useRef(0);
   const lastBlinkTimeRef = useRef(0);
   const localBlinkCountRef = useRef(0);
-  const baselineEyeVarRef = useRef(0);
+  const baselineEyeEnergyRef = useRef(0);
+
+  // Frame rate metering
+  const lastFpsTimeRef = useRef(0);
+  const frameCountRef = useRef(0);
 
   // Cleanly terminate all active camera hardware tracks
   const stopCameraHardware = useCallback(() => {
@@ -226,11 +244,21 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
     setCameraState('CAMERA_STARTING');
     setCurrentChallengeIdx(0);
     setChallengeProgress(0);
+    setSubPrompt('');
     setBlinkCount(0);
     localBlinkCountRef.current = 0;
     setStepStatuses(['PENDING', 'PENDING', 'PENDING', 'PENDING']);
     setIsManualOverride(false);
+    setIsSimulatedMode(false);
     setCapturedBlobUrl(null);
+
+    centerHoldStartRef.current = 0;
+    hasTurnedLeftRef.current = false;
+    leftHoldStartRef.current = 0;
+    hasTurnedRightRef.current = false;
+    rightHoldStartRef.current = 0;
+    eyeClosedRef.current = false;
+    baselineEyeEnergyRef.current = 0;
 
     const deviceToUse = preferredId !== undefined ? preferredId : selectedDeviceId;
 
@@ -274,7 +302,7 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
                 setStepStatuses(['DETECTING', 'PENDING', 'PENDING', 'PENDING']);
               })
               .catch((err) => {
-                console.warn('Safari video play warning:', err);
+                console.warn('Video play warning:', err);
                 setCameraState('FACE_SEARCH');
                 setStepStatuses(['DETECTING', 'PENDING', 'PENDING', 'PENDING']);
               });
@@ -328,7 +356,7 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
   };
 
   // Handle final high-resolution capture
-  const executeCapture = useCallback((overrideMode = false) => {
+  const executeCapture = useCallback(() => {
     if (!videoRef.current) return;
     setFlashActive(true);
     setTimeout(() => setFlashActive(false), 250);
@@ -352,48 +380,95 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
         stopCameraHardware();
 
         const file = new File([blob], `live_biometric_${Date.now()}.jpg`, { type: 'image/jpeg' });
-        const allPassed = !overrideMode && !isManualOverride;
+
+        // STRICT LIVENESS INTEGRITY CHECK:
+        // Operational mode has NO path where simulation produces verified liveness.
+        // Manual override produces unverified status.
+        // Only real completed geometric challenges produce verified liveness.
+        const realChallengesPassed = !isManualOverride && !isSimulatedMode && stepStatuses.every((s) => s === 'PASSED');
 
         if (onCapture) {
-          onCapture(file, {
-            livenessVerified: allPassed,
-            livenessScore: allPassed ? 0.985 : 0.0,
-            verificationMethod: allPassed
-              ? '4_STEP_SEQUENTIAL_ACTIVE_LIVENESS'
-              : 'MANUAL_OPERATOR_OVERRIDE_UNVERIFIED',
-            challengeTelemetry: {
-              ...telemetry,
-              center_verified: allPassed,
-              turn_left_verified: allPassed,
-              turn_right_verified: allPassed,
-              blinks_verified_count: allPassed ? 4 : blinkCount,
-              resolution: `${canvas.width}x${canvas.height}`,
-              capturedAt: new Date().toISOString(),
-            },
-          });
+          if (isSimulatedMode) {
+            // Explicit synthetic provenance - unverified
+            onCapture(file, {
+              livenessVerified: false,
+              livenessScore: 0.0,
+              isSimulated: true,
+              verificationMethod: 'SIMULATED_TRAINING_UNVERIFIED',
+              explanation: 'SIMULATED — NOT AN OPERATIONAL LIVENESS PROOF',
+              challengeTelemetry: {
+                ...telemetry,
+                is_simulated: true,
+                simulation_notice: 'SIMULATED_TRAINING_ONLY',
+                center_verified: false,
+                turn_left_verified: false,
+                turn_right_verified: false,
+                blinks_verified_count: 0,
+                resolution: `${canvas.width}x${canvas.height}`,
+                capturedAt: new Date().toISOString(),
+              },
+            });
+          } else if (isManualOverride) {
+            // Manual operator override - unverified
+            onCapture(file, {
+              livenessVerified: false,
+              livenessScore: 0.0,
+              is_manual_override: true,
+              verificationMethod: 'MANUAL_OPERATOR_OVERRIDE_UNVERIFIED',
+              challengeTelemetry: {
+                ...telemetry,
+                is_manual_override: true,
+                center_verified: false,
+                turn_left_verified: false,
+                turn_right_verified: false,
+                blinks_verified_count: blinkCount,
+                resolution: `${canvas.width}x${canvas.height}`,
+                capturedAt: new Date().toISOString(),
+              },
+            });
+          } else if (realChallengesPassed) {
+            // Genuine active optical liveness verified via facial geometry
+            onCapture(file, {
+              livenessVerified: true,
+              livenessScore: 0.985,
+              verificationMethod: '4_STEP_SEQUENTIAL_ACTIVE_LIVENESS',
+              challengeTelemetry: {
+                ...telemetry,
+                center_verified: true,
+                turn_left_verified: true,
+                turn_right_verified: true,
+                return_center_verified: true,
+                blinks_verified_count: 4,
+                resolution: `${canvas.width}x${canvas.height}`,
+                capturedAt: new Date().toISOString(),
+              },
+            });
+          }
         }
       },
       'image/jpeg',
       0.95
     );
-  }, [blinkCount, isManualOverride, onCapture, stopCameraHardware, telemetry]);
+  }, [blinkCount, isManualOverride, isSimulatedMode, onCapture, stepStatuses, stopCameraHardware, telemetry]);
 
   // Operator manual bypass for travelers with mobility or infirmity challenges
   const handleBypassChallenges = useCallback(() => {
     setIsManualOverride(true);
+    setIsSimulatedMode(false);
     setCurrentChallengeIdx(CHALLENGES.length - 1);
     setChallengeProgress(100);
     setStepStatuses(['PASSED', 'PASSED', 'PASSED', 'PASSED']);
     setCameraState('CAPTURE_READY');
   }, []);
 
-  // Core Optical Motion and Liveness Evaluation Loop (Pure Canvas Frame Analysis)
+  // Pure Canvas Facial Geometry and Liveness Evaluation Loop (160x120 analysis matrix)
   useEffect(() => {
     if (
       cameraState === 'IDLE' ||
       cameraState === 'CAMERA_STARTING' ||
       cameraState === 'ERROR' ||
-      cameraState === 'COMPLETED'
+      cameraState === 'COMPLETED' ||
+      isSimulatedMode
     ) {
       return;
     }
@@ -403,15 +478,13 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
 
     if (!analysisCanvasRef.current) {
       analysisCanvasRef.current = document.createElement('canvas');
-      analysisCanvasRef.current.width = 112;
-      analysisCanvasRef.current.height = 84;
+      analysisCanvasRef.current.width = 160;
+      analysisCanvasRef.current.height = 120;
     }
     const canvas = analysisCanvasRef.current;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
     let isRunning = true;
-    let localChallengeIdx = currentChallengeIdx;
-    let localProgress = challengeProgress;
 
     const processFrame = () => {
       if (!isRunning) return;
@@ -421,126 +494,203 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
         const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const data = imgData.data;
 
-        // 1. Calculate skin-tone chrominance & luminance distribution
-        let skinPixels = 0;
-        let leftSkinWeight = 0;
-        let rightSkinWeight = 0;
+        // -------------------------------------------------------------
+        // 1. Face Bounding Box & Center of Mass Detection within Guide Oval
+        // Guide Region in 160x120: X in [30, 130], Y in [10, 110]
+        // -------------------------------------------------------------
+        let skinCount = 0;
+        let skinSumX = 0;
+        let skinSumY = 0;
+        let minX = canvas.width;
+        let maxX = 0;
+        let minY = canvas.height;
+        let maxY = 0;
         let totalLuma = 0;
-        let weightedX = 0;
-        let weightedY = 0;
 
-        // Eye region band accumulator (Y: 28% to 48% of frame height)
-        let eyeBandLumaSum = 0;
-        let eyeBandPixels = 0;
-        let eyeVarianceSum = 0;
+        for (let y = 10; y < 110; y++) {
+          for (let x = 30; x < 130; x++) {
+            const i = (y * canvas.width + x) * 4;
+            const r = data[i];
+            const g = data[i + 1];
+            const b = data[i + 2];
+            const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+            totalLuma += luma;
 
-        const midX = canvas.width / 2;
-        const eyeMinY = Math.floor(canvas.height * 0.28);
-        const eyeMaxY = Math.floor(canvas.height * 0.48);
+            // Chromaticity rule for human skin tone (Peer / Kovacs standard)
+            const isSkin =
+              r > 50 &&
+              g > 30 &&
+              b > 20 &&
+              r > g &&
+              r > b &&
+              (r - g) >= 10 &&
+              Math.max(r, g, b) - Math.min(r, g, b) >= 10;
 
-        for (let i = 0; i < data.length; i += 4) {
-          const r = data[i];
-          const g = data[i + 1];
-          const b = data[i + 2];
-          const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-          totalLuma += luma;
+            if (isSkin) {
+              skinCount++;
+              skinSumX += x;
+              skinSumY += y;
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
 
-          const pxIdx = i / 4;
-          const x = pxIdx % canvas.width;
-          const y = Math.floor(pxIdx / canvas.width);
+        const avgLuma = Math.round(totalLuma / (100 * 100));
+        const faceDetected = skinCount >= 350;
+        const comX = faceDetected ? skinSumX / skinCount : 80;
+        const comY = faceDetected ? skinSumY / skinCount : 60;
+        const faceWidth = faceDetected ? Math.max(1, maxX - minX) : 0;
+        const faceHeight = faceDetected ? Math.max(1, maxY - minY) : 0;
 
-          // Skin-tone chromaticity heuristic in YCbCr / RGB space
-          const isSkin = r > 55 && g > 35 && b > 20 && r > g && r > b && (r - g) > 10;
-          if (isSkin) {
-            skinPixels++;
-            weightedX += x;
-            weightedY += y;
+        // Face is centered when mass is within central tolerance of guide oval (80, 60)
+        const faceCentered =
+          faceDetected &&
+          Math.abs(comX - 80) <= 14 &&
+          Math.abs(comY - 60) <= 16 &&
+          faceWidth >= 36 &&
+          faceHeight >= 45;
 
-            if (x < midX) {
-              leftSkinWeight += (midX - x);
-            } else {
-              rightSkinWeight += (x - midX);
+        // -------------------------------------------------------------
+        // 2. Real Facial Geometry: Midline & Cheek Mass Yaw Asymmetry
+        // -------------------------------------------------------------
+        let yawDelta = 0;
+        if (faceDetected && faceWidth >= 30) {
+          const xBoxMid = (minX + maxX) / 2;
+          let leftCheekSkin = 0;
+          let rightCheekSkin = 0;
+
+          for (let y = minY; y <= maxY; y++) {
+            for (let x = minX; x <= maxX; x++) {
+              const i = (y * canvas.width + x) * 4;
+              const r = data[i];
+              const g = data[i + 1];
+              const b = data[i + 2];
+              const isSkin =
+                r > 50 &&
+                g > 30 &&
+                b > 20 &&
+                r > g &&
+                r > b &&
+                (r - g) >= 10;
+
+              if (isSkin) {
+                if (x < xBoxMid) leftCheekSkin++;
+                else rightCheekSkin++;
+              }
             }
           }
 
-          if (y >= eyeMinY && y <= eyeMaxY && x >= canvas.width * 0.25 && x <= canvas.width * 0.75) {
-            eyeBandLumaSum += luma;
-            eyeBandPixels++;
-          }
+          const massRatio =
+            (leftCheekSkin - rightCheekSkin) / (leftCheekSkin + rightCheekSkin + 1e-5);
+          const comOffset = (comX - xBoxMid) / (faceWidth * 0.5 + 1e-5);
+          const rawYaw = 0.65 * massRatio + 0.35 * comOffset;
+
+          // Align sign: in mirrored webcam, user turning to their left moves face positively
+          yawDelta = Number((isMirrored ? rawYaw : -rawYaw).toFixed(3));
         }
 
-        const skinCoverage = skinPixels / (canvas.width * canvas.height);
-        const avgLuma = totalLuma / (canvas.width * canvas.height);
-        const centerX = skinPixels > 0 ? weightedX / skinPixels : midX;
-        const centerY = skinPixels > 0 ? weightedY / skinPixels : canvas.height / 2;
-
-        const avgEyeLuma = eyeBandPixels > 0 ? eyeBandLumaSum / eyeBandPixels : 128;
-        for (let i = 0; i < data.length; i += 4) {
-          const pxIdx = i / 4;
-          const x = pxIdx % canvas.width;
-          const y = Math.floor(pxIdx / canvas.width);
-          if (y >= eyeMinY && y <= eyeMaxY && x >= canvas.width * 0.25 && x <= canvas.width * 0.75) {
-            const luma = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-            eyeVarianceSum += Math.abs(luma - avgEyeLuma);
-          }
-        }
-        const eyeVariance = eyeBandPixels > 0 ? eyeVarianceSum / eyeBandPixels : 10;
-
-        if (baselineEyeVarRef.current === 0) {
-          baselineEyeVarRef.current = eyeVariance;
-        } else {
-          baselineEyeVarRef.current = baselineEyeVarRef.current * 0.95 + eyeVariance * 0.05;
-        }
-
-        // Yaw asymmetry metric (-1.0 to +1.0)
-        const totalAsymm = leftSkinWeight + rightSkinWeight;
-        const rawYaw = totalAsymm > 0 ? (leftSkinWeight - rightSkinWeight) / totalAsymm : 0;
-        const yawDelta = Number((isMirrored ? rawYaw : -rawYaw).toFixed(3));
-
-        // 2. Compute motion delta against previous frame
+        // Inter-frame motion delta
         let motionDiff = 0;
         if (prevImageDataRef.current) {
           const prev = prevImageDataRef.current.data;
           let diffSum = 0;
-          for (let i = 0; i < data.length; i += 8) {
+          for (let i = 0; i < data.length; i += 16) {
             diffSum += Math.abs(data[i] - prev[i]);
           }
-          motionDiff = diffSum / (data.length / 8);
+          motionDiff = diffSum / (data.length / 16);
         }
         prevImageDataRef.current = imgData;
 
-        // 3. Eye Blink Detection: Closed -> Open transition with debounce
-        const now = Date.now();
-        const eyeClosedDip = eyeVariance < baselineEyeVarRef.current * 0.82;
+        // -------------------------------------------------------------
+        // 3. Real Eye Blink Detection (Ocular Vertical Energy Transitions)
+        // -------------------------------------------------------------
         let currentEyeState = 'OPEN';
+        let currentEyeEnergy = 0;
 
-        if (eyeClosedDip) {
-          currentEyeState = 'CLOSED';
-          if (!eyeClosedRef.current) {
-            eyeClosedRef.current = true;
-            eyeClosedTimeRef.current = now;
-          }
-        } else {
-          currentEyeState = 'OPEN';
-          if (eyeClosedRef.current) {
-            const closedDuration = now - eyeClosedTimeRef.current;
-            const timeSinceLastBlink = now - lastBlinkTimeRef.current;
-            // Genuine biological blink lasts between 80ms and 500ms; debounce at 220ms
-            if (closedDuration >= 80 && closedDuration <= 500 && timeSinceLastBlink >= 220) {
-              lastBlinkTimeRef.current = now;
-              localBlinkCountRef.current = Math.min(4, localBlinkCountRef.current + 1);
-              setBlinkCount(localBlinkCountRef.current);
+        if (faceDetected && faceWidth >= 36 && faceHeight >= 45) {
+          // Bounding boxes for Left and Right Ocular zones
+          const leftEyeBox = {
+            minX: Math.floor(minX + faceWidth * 0.18),
+            maxX: Math.floor(minX + faceWidth * 0.44),
+            minY: Math.floor(minY + faceHeight * 0.28),
+            maxY: Math.floor(minY + faceHeight * 0.46),
+          };
+          const rightEyeBox = {
+            minX: Math.floor(minX + faceWidth * 0.56),
+            maxX: Math.floor(minX + faceWidth * 0.82),
+            minY: Math.floor(minY + faceHeight * 0.28),
+            maxY: Math.floor(minY + faceHeight * 0.46),
+          };
+
+          let eyeVerticalEnergySum = 0;
+          let eyePixelCount = 0;
+
+          for (const box of [leftEyeBox, rightEyeBox]) {
+            for (let y = box.minY + 1; y < box.maxY - 1; y++) {
+              for (let x = box.minX; x <= box.maxX; x++) {
+                const iUp = ((y - 1) * canvas.width + x) * 4;
+                const iDown = ((y + 1) * canvas.width + x) * 4;
+                const lumaUp = 0.299 * data[iUp] + 0.587 * data[iUp + 1] + 0.114 * data[iUp + 2];
+                const lumaDown =
+                  0.299 * data[iDown] + 0.587 * data[iDown + 1] + 0.114 * data[iDown + 2];
+                eyeVerticalEnergySum += Math.abs(lumaDown - lumaUp);
+                eyePixelCount++;
+              }
             }
-            eyeClosedRef.current = false;
+          }
+
+          currentEyeEnergy = eyePixelCount > 0 ? eyeVerticalEnergySum / eyePixelCount : 10;
+
+          if (baselineEyeEnergyRef.current === 0) {
+            baselineEyeEnergyRef.current = currentEyeEnergy;
+          } else if (!eyeClosedRef.current) {
+            baselineEyeEnergyRef.current =
+              baselineEyeEnergyRef.current * 0.96 + currentEyeEnergy * 0.04;
+          }
+
+          const now = Date.now();
+          const energyRatio = currentEyeEnergy / (baselineEyeEnergyRef.current + 1e-5);
+
+          // Eye state transition check
+          if (energyRatio < 0.74) {
+            currentEyeState = 'CLOSED';
+            if (!eyeClosedRef.current) {
+              eyeClosedRef.current = true;
+              eyeClosedTimeRef.current = now;
+            } else {
+              // Rejects prolonged closure / squinting (> 550ms)
+              if (now - eyeClosedTimeRef.current > 550) {
+                eyeClosedRef.current = false;
+              }
+            }
+          } else if (energyRatio > 0.82) {
+            currentEyeState = 'OPEN';
+            if (eyeClosedRef.current) {
+              const closedDuration = now - eyeClosedTimeRef.current;
+              const timeSinceLastBlink = now - lastBlinkTimeRef.current;
+
+              // Biological blink validation: duration 70ms-450ms, debounced >= 220ms
+              if (closedDuration >= 70 && closedDuration <= 450 && timeSinceLastBlink >= 220) {
+                lastBlinkTimeRef.current = now;
+                localBlinkCountRef.current = Math.min(4, localBlinkCountRef.current + 1);
+                setBlinkCount(localBlinkCountRef.current);
+              }
+              eyeClosedRef.current = false;
+            }
           }
         }
 
-        // 4. FPS & Telemetry HUD update
+        // -------------------------------------------------------------
+        // 4. Telemetry Metering
+        // -------------------------------------------------------------
+        const now = Date.now();
         frameCountRef.current++;
-        if (!lastFpsTimeRef.current) {
-          lastFpsTimeRef.current = now;
-        }
-        if (now - lastFpsTimeRef.current >= 600) {
+        if (!lastFpsTimeRef.current) lastFpsTimeRef.current = now;
+
+        if (now - lastFpsTimeRef.current >= 500) {
           const fps = Math.round((frameCountRef.current * 1000) / (now - lastFpsTimeRef.current));
           frameCountRef.current = 0;
           lastFpsTimeRef.current = now;
@@ -549,109 +699,144 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
             fps,
             yawDelta,
             motionDelta: Number(motionDiff.toFixed(2)),
-            skinCoverage: Number((skinCoverage * 100).toFixed(1)),
-            lighting: Math.round(avgLuma),
-            faceCentered: skinCoverage > 0.08 && Math.abs(centerX - midX) < 18,
-            eyeVariance: Number(eyeVariance.toFixed(1)),
+            skinCoverage: Number(((skinCount / (canvas.width * canvas.height)) * 100).toFixed(1)),
+            lighting: avgLuma,
+            faceCentered,
+            eyeEnergy: Number(currentEyeEnergy.toFixed(1)),
             eyeState: currentEyeState,
             blinksCounted: localBlinkCountRef.current,
           }));
         }
 
-        const faceDetected = skinCoverage > 0.08;
-        const faceCentered = faceDetected && Math.abs(centerX - midX) < 18 && Math.abs(centerY - canvas.height * 0.45) < 22;
-
+        // -------------------------------------------------------------
         // 5. Strict Sequential Challenge State Machine
+        // Sequence: Center -> Turn Left -> Return Center -> Turn Right -> Return Center -> 4 Blinks
+        // -------------------------------------------------------------
         setCameraState((prevState) => {
           // STEP 1: Center Face in Guide
-          if (localChallengeIdx === 0) {
-            if (faceCentered) {
-              if (!challengeStartTimeRef.current) challengeStartTimeRef.current = Date.now();
-              const elapsed = Date.now() - challengeStartTimeRef.current;
-              const progress = Math.min(100, Math.round((elapsed / 900) * 100));
-              setChallengeProgress(progress);
+          if (currentChallengeIdx === 0) {
+            if (faceCentered && Math.abs(yawDelta) < 0.07) {
+              if (!centerHoldStartRef.current) centerHoldStartRef.current = Date.now();
+              const elapsed = Date.now() - centerHoldStartRef.current;
+              const prog = Math.min(100, Math.round((elapsed / 850) * 100));
+              setChallengeProgress(prog);
+              setSubPrompt('Hold steady in center...');
 
-              if (progress >= 100) {
+              if (prog >= 100) {
                 setStepStatuses((prev) => {
                   const copy = [...prev];
                   copy[0] = 'PASSED';
                   copy[1] = 'DETECTING';
                   return copy;
                 });
-                localChallengeIdx = 1;
                 setCurrentChallengeIdx(1);
                 setChallengeProgress(0);
-                challengeStartTimeRef.current = 0;
+                setSubPrompt('Turn head toward left shoulder');
+                centerHoldStartRef.current = 0;
                 return 'CHALLENGE_EVALUATING';
               }
             } else {
-              challengeStartTimeRef.current = 0;
+              centerHoldStartRef.current = 0;
               setChallengeProgress(0);
+              setSubPrompt(faceDetected ? 'Center your face in the oval guide' : 'Position face inside the oval');
             }
             return 'FACE_SEARCH';
           }
 
-          // STEP 2: Turn Head Left
-          if (localChallengeIdx === 1) {
-            if (yawDelta > 0.14) {
-              localProgress = Math.min(100, localProgress + 10);
-            } else if (localProgress > 0) {
-              localProgress = Math.max(0, localProgress - 2);
-            }
-            setChallengeProgress(localProgress);
-
-            if (localProgress >= 100) {
-              setStepStatuses((prev) => {
-                const copy = [...prev];
-                copy[1] = 'PASSED';
-                copy[2] = 'DETECTING';
-                return copy;
-              });
-              localChallengeIdx = 2;
-              setCurrentChallengeIdx(2);
-              localProgress = 0;
-              setChallengeProgress(0);
-              challengeStartTimeRef.current = 0;
-              return 'CHALLENGE_EVALUATING';
+          // STEP 2: Turn Head Left & Return to Center
+          if (currentChallengeIdx === 1) {
+            if (!hasTurnedLeftRef.current) {
+              // Phase A: Turn Left
+              if (yawDelta > 0.12) {
+                if (!leftHoldStartRef.current) leftHoldStartRef.current = Date.now();
+                const turnElapsed = Date.now() - leftHoldStartRef.current;
+                if (turnElapsed >= 200) {
+                  hasTurnedLeftRef.current = true;
+                  leftHoldStartRef.current = 0;
+                }
+                setChallengeProgress(60);
+                setSubPrompt('Left turn detected! Now return head to center');
+              } else {
+                leftHoldStartRef.current = 0;
+                setChallengeProgress(15);
+                setSubPrompt('Turn head toward your left shoulder');
+              }
+            } else {
+              // Phase B: Return to Center
+              setSubPrompt('Return head back to center');
+              if (Math.abs(yawDelta) < 0.07) {
+                setChallengeProgress(100);
+                setStepStatuses((prev) => {
+                  const copy = [...prev];
+                  copy[1] = 'PASSED';
+                  copy[2] = 'DETECTING';
+                  return copy;
+                });
+                setCurrentChallengeIdx(2);
+                setChallengeProgress(0);
+                setSubPrompt('Turn head toward right shoulder');
+                return 'CHALLENGE_EVALUATING';
+              } else {
+                setChallengeProgress(75);
+              }
             }
             return 'CHALLENGE_EVALUATING';
           }
 
-          // STEP 3: Turn Head Right
-          if (localChallengeIdx === 2) {
-            if (yawDelta < -0.14) {
-              localProgress = Math.min(100, localProgress + 10);
-            } else if (localProgress > 0) {
-              localProgress = Math.max(0, localProgress - 2);
-            }
-            setChallengeProgress(localProgress);
-
-            if (localProgress >= 100) {
-              setStepStatuses((prev) => {
-                const copy = [...prev];
-                copy[2] = 'PASSED';
-                copy[3] = 'DETECTING';
-                return copy;
-              });
-              localChallengeIdx = 3;
-              setCurrentChallengeIdx(3);
-              localProgress = 0;
-              setChallengeProgress(0);
-              localBlinkCountRef.current = 0;
-              setBlinkCount(0);
-              challengeStartTimeRef.current = 0;
-              return 'CHALLENGE_EVALUATING';
+          // STEP 3: Turn Head Right & Return to Center
+          if (currentChallengeIdx === 2) {
+            if (!hasTurnedRightRef.current) {
+              // Phase A: Turn Right
+              if (yawDelta < -0.12) {
+                if (!rightHoldStartRef.current) rightHoldStartRef.current = Date.now();
+                const turnElapsed = Date.now() - rightHoldStartRef.current;
+                if (turnElapsed >= 200) {
+                  hasTurnedRightRef.current = true;
+                  rightHoldStartRef.current = 0;
+                }
+                setChallengeProgress(60);
+                setSubPrompt('Right turn detected! Now return head to center');
+              } else {
+                rightHoldStartRef.current = 0;
+                setChallengeProgress(15);
+                setSubPrompt('Turn head toward your right shoulder');
+              }
+            } else {
+              // Phase B: Return to Center
+              setSubPrompt('Return head back to center');
+              if (Math.abs(yawDelta) < 0.07) {
+                setChallengeProgress(100);
+                setStepStatuses((prev) => {
+                  const copy = [...prev];
+                  copy[2] = 'PASSED';
+                  copy[3] = 'DETECTING';
+                  return copy;
+                });
+                setCurrentChallengeIdx(3);
+                setChallengeProgress(0);
+                setSubPrompt('Blink 4 times naturally');
+                localBlinkCountRef.current = 0;
+                setBlinkCount(0);
+                return 'CHALLENGE_EVALUATING';
+              } else {
+                setChallengeProgress(75);
+              }
             }
             return 'CHALLENGE_EVALUATING';
           }
 
           // STEP 4: Four Natural Eye Blinks
-          if (localChallengeIdx === 3) {
-            const currentBlinks = localBlinkCountRef.current;
-            const progress = Math.min(100, Math.round((currentBlinks / 4) * 100));
+          if (currentChallengeIdx === 3) {
+            const blinks = localBlinkCountRef.current;
+            const progress = Math.min(100, Math.round((blinks / 4) * 100));
             setChallengeProgress(progress);
+            setSubPrompt(
+              blinks >= 4
+                ? 'All 4 blinks confirmed!'
+                : `Blink naturally (${blinks}/4 recorded)`
+            );
 
-            if (currentBlinks >= 4) {
+            if (blinks >= 4) {
               setStepStatuses(['PASSED', 'PASSED', 'PASSED', 'PASSED']);
               return 'CAPTURE_READY';
             }
@@ -673,13 +858,17 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
         cancelAnimationFrame(animFrameRef.current);
       }
     };
-  }, [cameraState, currentChallengeIdx, challengeProgress, isMirrored]);
+  }, [cameraState, currentChallengeIdx, isMirrored, isSimulatedMode]);
 
-  // Synthetic Optical Motion Simulation for offline testing / demo evaluation
+  // Synthetic Simulation — ONLY allowed in training / demo scenario mode
+  // Produces synthetic provenance: isSimulatedMode = true, livenessVerified = false
   const handleSimulateMotion = () => {
+    if (!isTrainingMode) return; // Disallowed in operational mode
+
     if (simulationTimerRef.current) {
       clearInterval(simulationTimerRef.current);
     }
+    setIsSimulatedMode(true);
     setCameraState('CHALLENGE_EVALUATING');
     setChallengeProgress(0);
     setCurrentChallengeIdx(0);
@@ -689,12 +878,11 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
 
     let step = 0;
     let progress = 0;
-    let blinks = 0;
 
     simulationTimerRef.current = setInterval(() => {
       progress += 25;
       if (step === 3) {
-        blinks = Math.min(4, Math.floor(progress / 25));
+        const blinks = Math.min(4, Math.floor(progress / 25));
         setBlinkCount(blinks);
         localBlinkCountRef.current = blinks;
       }
@@ -724,7 +912,7 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
     }, 180);
   };
 
-  // Open & Close handlers
+  // Lifecycle handlers
   useEffect(() => {
     if (isOpen) {
       startCamera();
@@ -738,7 +926,7 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
     };
   }, [isOpen, startCamera, stopCameraHardware, enumerateCameraDevices]);
 
-  // Listen for USB camera hotplug / unplug events
+  // Hotplug listener for external USB cameras
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.addEventListener) {
       return;
@@ -773,7 +961,8 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
   if (!isOpen) return null;
 
   const currentChallenge = CHALLENGES[currentChallengeIdx] || CHALLENGES[0];
-  const allChallengesPassed = stepStatuses.every((s) => s === 'PASSED') || cameraState === 'CAPTURE_READY';
+  const allChallengesPassed =
+    stepStatuses.every((s) => s === 'PASSED') || cameraState === 'CAPTURE_READY';
 
   return (
     <div
@@ -791,10 +980,23 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-surface-alt">
           <div className="flex items-center gap-2">
-            <div className={`w-2.5 h-2.5 rounded-full ${allChallengesPassed ? 'bg-success animate-pulse' : 'bg-accent animate-pulse'}`} />
+            <div
+              className={`w-2.5 h-2.5 rounded-full ${
+                allChallengesPassed
+                  ? isSimulatedMode
+                    ? 'bg-amber-500'
+                    : 'bg-success animate-pulse'
+                  : 'bg-accent animate-pulse'
+              }`}
+            />
             <h2 className="text-xs font-bold text-ink uppercase tracking-wider">
-              Traveler Biometric Optical Liveness
+              {t('camera.traveler_liveness_title', 'Traveler Biometric Optical Liveness')}
             </h2>
+            {isSimulatedMode && (
+              <span className="text-[10px] font-mono font-bold text-amber-600 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/30">
+                SIMULATED (UNVERIFIED)
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -869,15 +1071,19 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
             className={`w-full h-full object-cover transform ${
               isMirrored ? '-scale-x-100' : ''
             } ${
-              cameraState === 'CAMERA_STARTING' || cameraState === 'ERROR' ? 'opacity-0' : 'opacity-100'
+              cameraState === 'CAMERA_STARTING' || cameraState === 'ERROR'
+                ? 'opacity-0'
+                : 'opacity-100'
             }`}
           />
 
           {cameraState === 'CAMERA_STARTING' && (
             <div className="absolute inset-0 flex flex-col items-center justify-center text-white gap-2">
               <RefreshCw className="w-8 h-8 animate-spin text-accent" />
-              <span className="text-xs font-mono">Initializing Optical Camera Stream...</span>
-              <span className="text-[10px] text-white/60">Testing progressive hardware resolution tiers</span>
+              <span className="text-xs font-mono">{t('camera.starting_stream', 'Initializing Optical Camera Stream...')}</span>
+              <span className="text-[10px] text-white/60">
+                Testing progressive hardware resolution tiers
+              </span>
             </div>
           )}
 
@@ -892,23 +1098,31 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
               </p>
               <div className="flex items-center gap-2">
                 <Button variant="secondary" size="sm" onClick={() => startCamera()}>
-                  Retry Camera
+                  {t('common.retry', 'Retry Camera')}
                 </Button>
-                <Button variant="primary" size="sm" onClick={handleSimulateMotion}>
-                  Simulate Liveness Sequence
-                </Button>
+                {isTrainingMode && (
+                  <Button variant="primary" size="sm" onClick={handleSimulateMotion}>
+                    Simulate (Training Only)
+                  </Button>
+                )}
               </div>
             </div>
           )}
 
           {/* Biometric Oval Guide Overlay */}
-          {(cameraState === 'FACE_SEARCH' || cameraState === 'CHALLENGE_EVALUATING' || cameraState === 'CAPTURE_READY') && (
+          {(cameraState === 'FACE_SEARCH' ||
+            cameraState === 'CHALLENGE_EVALUATING' ||
+            cameraState === 'CAPTURE_READY') && (
             <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
               <div
                 className={`w-48 h-64 sm:w-56 sm:h-72 rounded-[50%] border-2 transition-all duration-300 ${
                   allChallengesPassed
-                    ? 'border-success shadow-[0_0_24px_rgba(34,197,94,0.45)]'
-                    : 'border-accent/80 shadow-[0_0_16px_rgba(59,130,246,0.25)]'
+                    ? isSimulatedMode
+                      ? 'border-amber-500 shadow-[0_0_24px_rgba(245,158,11,0.45)]'
+                      : 'border-success shadow-[0_0_24px_rgba(34,197,94,0.45)]'
+                    : telemetry.faceCentered
+                    ? 'border-accent shadow-[0_0_16px_rgba(59,130,246,0.3)]'
+                    : 'border-white/40'
                 }`}
               >
                 <div className="w-full h-full relative flex items-center justify-center">
@@ -920,38 +1134,52 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
           )}
 
           {/* Active Challenge Prompt Banner */}
-          {cameraState !== 'ERROR' && cameraState !== 'CAMERA_STARTING' && cameraState !== 'COMPLETED' && (
-            <div className="absolute top-3 left-3 right-3 flex flex-col items-center pointer-events-none">
-              <div className="bg-black/85 backdrop-blur-md border border-white/15 px-4 py-2 rounded-md shadow-lg text-center max-w-md w-full">
-                <div className="text-[10px] font-mono text-accent uppercase tracking-wider flex items-center justify-center gap-1.5">
-                  {allChallengesPassed ? (
-                    <span className="text-success font-bold flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" /> 4/4 CHALLENGES VERIFIED — CAPTURE READY
-                    </span>
-                  ) : (
-                    <span>
-                      Challenge {currentChallengeIdx + 1} of {CHALLENGES.length}: {currentChallenge.title}
-                    </span>
-                  )}
-                </div>
-                <div className="text-xs text-white font-medium mt-0.5">
-                  {allChallengesPassed
-                    ? 'Click "Capture Verified Biometric" below to submit'
-                    : currentChallengeIdx === 3
-                    ? `Counted ${blinkCount}/4 blinks — keep blinking naturally`
-                    : currentChallenge.hint}
-                </div>
+          {cameraState !== 'ERROR' &&
+            cameraState !== 'CAMERA_STARTING' &&
+            cameraState !== 'COMPLETED' && (
+              <div className="absolute top-3 left-3 right-3 flex flex-col items-center pointer-events-none">
+                <div className="bg-black/85 backdrop-blur-md border border-white/15 px-4 py-2 rounded-md shadow-lg text-center max-w-md w-full">
+                  <div className="text-[10px] font-mono text-accent uppercase tracking-wider flex items-center justify-center gap-1.5">
+                    {allChallengesPassed ? (
+                      isSimulatedMode ? (
+                        <span className="text-amber-400 font-bold flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3" /> SIMULATED SEQUENCE COMPLETED (UNVERIFIED)
+                        </span>
+                      ) : (
+                        <span className="text-success font-bold flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" /> 4/4 CHALLENGES VERIFIED — CAPTURE READY
+                        </span>
+                      )
+                    ) : (
+                      <span>
+                        Challenge {currentChallengeIdx + 1} of {CHALLENGES.length}: {currentChallenge.title}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs text-white font-medium mt-0.5">
+                    {allChallengesPassed
+                      ? isSimulatedMode
+                        ? 'Simulated capture will be recorded as unverified training telemetry'
+                        : 'Click "Capture Verified Biometric" below to submit'
+                      : subPrompt || currentChallenge.hint}
+                  </div>
 
-                {/* Progress Bar */}
-                <div className="w-full bg-white/20 h-1.5 rounded-full mt-2 overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-150 ease-out ${allChallengesPassed ? 'bg-success' : 'bg-accent'}`}
-                    style={{ width: `${allChallengesPassed ? 100 : challengeProgress}%` }}
-                  />
+                  {/* Progress Bar */}
+                  <div className="w-full bg-white/20 h-1.5 rounded-full mt-2 overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-150 ease-out ${
+                        allChallengesPassed
+                          ? isSimulatedMode
+                            ? 'bg-amber-500'
+                            : 'bg-success'
+                          : 'bg-accent'
+                      }`}
+                      style={{ width: `${allChallengesPassed ? 100 : challengeProgress}%` }}
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
 
           {/* Completed Snapshot Preview */}
           {cameraState === 'COMPLETED' && capturedBlobUrl && (
@@ -961,22 +1189,32 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
                 alt="Captured Traveler"
                 className="max-h-[300px] rounded border border-success/40 shadow-lg object-contain mb-3"
               />
-              <div className="flex items-center gap-1.5 text-xs text-success font-semibold">
-                <CheckCircle2 className="w-4 h-4 text-success" />
-                <span>
-                  {isManualOverride
-                    ? 'Biometric Frame Captured (Manual Operator Override)'
-                    : 'Liveness Verified & Biometric Captured'}
-                </span>
+              <div className="flex items-center gap-1.5 text-xs font-semibold">
+                {isSimulatedMode ? (
+                  <span className="text-amber-400 flex items-center gap-1">
+                    <AlertTriangle className="w-4 h-4 text-amber-400" />
+                    Biometric Captured (Simulated — Training Unverified)
+                  </span>
+                ) : isManualOverride ? (
+                  <span className="text-amber-400 flex items-center gap-1">
+                    <SkipForward className="w-4 h-4 text-amber-400" />
+                    Biometric Frame Captured (Manual Operator Override)
+                  </span>
+                ) : (
+                  <span className="text-success flex items-center gap-1">
+                    <CheckCircle2 className="w-4 h-4 text-success" />
+                    Liveness Verified & Biometric Captured
+                  </span>
+                )}
               </div>
             </div>
           )}
 
           {/* Telemetry Debug HUD Overlay */}
           {showDebugHud && (
-            <div className="absolute bottom-2 left-2 bg-black/85 backdrop-blur-md border border-white/20 rounded p-2 text-[10px] font-mono text-white/90 space-y-0.5 z-30 max-w-[240px]">
+            <div className="absolute bottom-2 left-2 bg-black/85 backdrop-blur-md border border-white/20 rounded p-2 text-[10px] font-mono text-white/90 space-y-0.5 z-30 max-w-[250px]">
               <div className="text-accent font-bold border-b border-white/10 pb-0.5 mb-1 flex items-center justify-between">
-                <span>OPTICAL TELEMETRY</span>
+                <span>OPTICAL FACIAL TELEMETRY</span>
                 <span>{telemetry.fps} FPS</span>
               </div>
               <div className="flex justify-between">
@@ -988,36 +1226,52 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
                 <span>{activeResolution.width > 0 ? `${activeResolution.width}x${activeResolution.height}` : 'Auto'}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-white/60">Step:</span>
-                <span>{CHALLENGES[currentChallengeIdx]?.id || 'DONE'} ({stepStatuses[currentChallengeIdx]})</span>
+                <span className="text-white/60">Face Centered:</span>
+                <span className={telemetry.faceCentered ? 'text-success' : 'text-amber-400'}>
+                  {telemetry.faceCentered ? 'YES' : 'SEARCHING'}
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-white/60">Yaw Delta:</span>
-                <span className={telemetry.yawDelta > 0.14 ? 'text-success' : telemetry.yawDelta < -0.14 ? 'text-amber-400' : 'text-white'}>
+                <span className="text-white/60">Yaw Asymmetry:</span>
+                <span
+                  className={
+                    telemetry.yawDelta > 0.12
+                      ? 'text-success'
+                      : telemetry.yawDelta < -0.12
+                      ? 'text-amber-400'
+                      : 'text-white'
+                  }
+                >
                   {telemetry.yawDelta > 0 ? `+${telemetry.yawDelta}` : telemetry.yawDelta}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-white/60">Eye State / Blinks:</span>
-                <span>{telemetry.eyeState} ({blinkCount}/4)</span>
+                <span>
+                  {telemetry.eyeState} ({blinkCount}/4)
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-white/60">Skin Mass:</span>
-                <span>{telemetry.skinCoverage}%</span>
+                <span className="text-white/60">Eye Energy:</span>
+                <span>{telemetry.eyeEnergy}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-white/60">Luminance:</span>
-                <span>{telemetry.lighting}</span>
+                <span className="text-white/60">Skin Mass / Light:</span>
+                <span>
+                  {telemetry.skinCoverage}% / {telemetry.lighting}
+                </span>
               </div>
-              <div className="pt-1 border-t border-white/10 mt-1">
-                <button
-                  type="button"
-                  onClick={handleSimulateMotion}
-                  className="w-full py-0.5 bg-accent/30 hover:bg-accent/50 text-white rounded text-[9px] font-sans text-center transition-colors cursor-pointer"
-                >
-                  Simulate Full Challenge Sequence
-                </button>
-              </div>
+              {isTrainingMode && (
+                <div className="pt-1 border-t border-white/10 mt-1">
+                  <button
+                    type="button"
+                    onClick={handleSimulateMotion}
+                    className="w-full py-0.5 bg-amber-600/40 hover:bg-amber-600/60 text-amber-200 rounded text-[9px] font-sans text-center transition-colors cursor-pointer"
+                  >
+                    Simulate (Demo / Training Only)
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1044,9 +1298,7 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
                     {isPassed ? <CheckCircle2 className="w-3 h-3 text-success" /> : `${idx + 1}. `}
                     <span>{ch.title.split(' ')[0]}</span>
                   </div>
-                  <div className="text-[9px] opacity-75 mt-0.5">
-                    {status}
-                  </div>
+                  <div className="text-[9px] opacity-75 mt-0.5">{status}</div>
                 </div>
               );
             })}
@@ -1055,11 +1307,21 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
           {/* Action Bar */}
           <div className="flex items-center justify-between pt-1 border-t border-border">
             <div className="flex items-center gap-1 text-[11px] text-ink-tertiary">
-              <ShieldCheck className={`w-3.5 h-3.5 ${allChallengesPassed ? 'text-success' : 'text-accent'}`} />
+              <ShieldCheck
+                className={`w-3.5 h-3.5 ${
+                  allChallengesPassed
+                    ? isSimulatedMode
+                      ? 'text-amber-500'
+                      : 'text-success'
+                    : 'text-accent'
+                }`}
+              />
               <span>
                 {allChallengesPassed
-                  ? 'All 4 Liveness Challenges Verified'
-                  : 'Active Sequential Anti-Spoofing Verification'}
+                  ? isSimulatedMode
+                    ? 'Simulated Liveness Sequence (Training Provenance)'
+                    : 'All 4 Liveness Challenges Verified'
+                  : 'Active Facial Geometry Anti-Spoofing Verification'}
               </span>
             </div>
 
@@ -1073,20 +1335,26 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
                     title="Manual bypass for travelers with physical limitations or infirmity (records as unverified)"
                   >
                     <SkipForward className="w-3 h-3 text-amber-500" />
-                    <span>Operator Override</span>
+                    <span>{t('liveness.manual_override', 'Operator Override')}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleSimulateMotion}
-                    className="text-[11px] text-ink-secondary hover:text-ink underline px-2 py-1 cursor-pointer transition-colors"
-                  >
-                    Simulate
-                  </button>
+
+                  {/* Strictly isolate simulation to training / demo scenario mode */}
+                  {isTrainingMode && (
+                    <button
+                      type="button"
+                      onClick={handleSimulateMotion}
+                      className="text-[11px] text-amber-600 hover:text-amber-700 underline px-2 py-1 cursor-pointer transition-colors font-medium"
+                      title="Simulate for training purposes only (marked unverified)"
+                    >
+                      Simulate (Training Only)
+                    </button>
+                  )}
+
                   <Button
                     variant="primary"
                     size="sm"
                     icon={Camera}
-                    onClick={() => executeCapture(isManualOverride)}
+                    onClick={executeCapture}
                     disabled={
                       cameraState === 'CAMERA_STARTING' ||
                       cameraState === 'ERROR' ||
@@ -1094,11 +1362,17 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
                     }
                     className={
                       allChallengesPassed
-                        ? 'bg-success hover:bg-success-dark text-white shadow-md animate-bounce'
+                        ? isSimulatedMode
+                          ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-md'
+                          : 'bg-success hover:bg-success-dark text-white shadow-md animate-bounce'
                         : ''
                     }
                   >
-                    {allChallengesPassed ? 'Capture Verified Biometric' : 'Complete Challenges to Capture'}
+                    {allChallengesPassed
+                      ? isSimulatedMode
+                        ? 'Capture Simulated Biometric'
+                        : 'Capture Verified Biometric'
+                      : 'Complete Challenges to Capture'}
                   </Button>
                 </>
               ) : (
@@ -1110,7 +1384,7 @@ export default function LiveCameraModal({ isOpen, onClose, onCapture }) {
                     onClose();
                   }}
                 >
-                  Done
+                  {t('common.close', 'Done')}
                 </Button>
               )}
             </div>
