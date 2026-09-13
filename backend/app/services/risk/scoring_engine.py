@@ -1,4 +1,4 @@
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from app.schemas.screening import ValidationFlag
 from app.core.config import (
     TAMPERING_WEIGHT, FACE_WEIGHT, VALIDATION_WEIGHT,
