@@ -8,24 +8,27 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install system dependencies for OpenCV and image forensics
+# Install minimal system dependencies for OpenCV and Tesseract OCR
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    libgl1 \
     libglib2.0-0 \
     libgomp1 \
     tesseract-ocr \
-    && rm -rf /var/lib/apt/lists/*
+    tesseract-ocr-eng \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /tmp/*
 
 # Install python dependencies
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+    && find /usr/local/lib/python3.11 -name '__pycache__' -exec rm -rf {} + 2>/dev/null || true
 
-# Copy source code and sample data
-COPY . .
+# Copy application source code and canonical seed data
+COPY app ./app
+COPY data/sample_documents ./data/sample_documents
+COPY data/sih_screening.db ./data/sih_screening.db
 
 # Ensure storage directories exist
-RUN mkdir -p data/uploads data/heatmaps data/sample_documents
+RUN mkdir -p data/uploads data/heatmaps
 
 # Expose port
 EXPOSE 8000

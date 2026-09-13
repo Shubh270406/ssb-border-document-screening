@@ -1,6 +1,7 @@
 # ==============================================================================
 # SIH26188 — Single-Container Multi-Stage Production Dockerfile for Vercel
 # Serves React/Vite Frontend + FastAPI/OpenCV/Tesseract Forensics on ONE Public URL
+# Optimized to strictly remain under Vercel's 500 MB Container / Function Limit
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -33,28 +34,31 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install system dependencies for OpenCV, Tesseract OCR, and image forensics
+# Install minimal runtime system dependencies for OpenCV and Tesseract OCR
+# Omits build-essential (~185MB) and libgl1 (~45MB) as headless OpenCV and wheels do not need them
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    libgl1 \
     libglib2.0-0 \
     libgomp1 \
     tesseract-ocr \
     tesseract-ocr-eng \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /tmp/* /usr/share/doc/* /usr/share/man/*
 
-# Install Python backend dependencies
+# Install lightweight production Python backend dependencies
 COPY backend/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+    && find /usr/local/lib/python3.11 -name '__pycache__' -exec rm -rf {} + 2>/dev/null || true
 
-# Copy backend application source code and pre-verified template data
-COPY backend/ ./
+# Copy production backend application source code and pre-verified canonical database
+COPY backend/app ./app
+COPY backend/data/sample_documents ./data/sample_documents
+COPY backend/data/sih_screening.db ./data/sih_screening.db
 
 # Copy compiled frontend distribution from Stage 1 into the container
 COPY --from=frontend-builder /app/frontend/dist /app/frontend_dist
 
-# Ensure required storage directories exist
-RUN mkdir -p data/uploads data/heatmaps data/sample_documents
+# Ensure required runtime storage directories exist
+RUN mkdir -p data/uploads data/heatmaps
 
 # Expose standard ports (Vercel container instances listen on port 80 by default)
 EXPOSE 80 8000

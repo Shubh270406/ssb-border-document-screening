@@ -17,7 +17,10 @@ frontend/dist/
 frontend/.vite/
 npm-debug.log*
 
-# Runtime generated test files (keep template db and sample_documents)
+# Backend tests, scripts, and runtime generated files
+backend/tests/
+backend/scripts/
+backend/.pytest_cache/
 backend/data/uploads/*
 !backend/data/uploads/.gitkeep
 backend/data/heatmaps/*
