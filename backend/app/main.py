@@ -13,7 +13,11 @@ from app.api.v1.router import api_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db()
+    try:
+        init_db()
+    except Exception as e:
+        import logging
+        logging.getLogger("uvicorn.error").warning(f"Database bootstrap notice during lifespan: {e}")
     yield
 
 app = FastAPI(
@@ -48,8 +52,8 @@ except OSError:
     pass
 
 # Mount static storage directories for uploaded document scans and generated heatmaps
-app.mount("/static/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
-app.mount("/static/heatmaps", StaticFiles(directory=str(HEATMAP_DIR)), name="heatmaps")
+app.mount("/static/uploads", StaticFiles(directory=str(UPLOAD_DIR), check_dir=False), name="uploads")
+app.mount("/static/heatmaps", StaticFiles(directory=str(HEATMAP_DIR), check_dir=False), name="heatmaps")
 
 # Mount read-only bundled sample documents
 sample_docs_dir = SAMPLE_DOCUMENTS_DIR if SAMPLE_DOCUMENTS_DIR.exists() else (STATIC_DATA_DIR / "sample_documents")

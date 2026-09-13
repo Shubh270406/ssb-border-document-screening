@@ -42,6 +42,9 @@ def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+from functools import lru_cache
+
+@lru_cache(maxsize=32)
 def get_password_hash(password: str) -> str:
     """Generates an adaptive Argon2id password hash."""
     return _password_hasher.hash(password)

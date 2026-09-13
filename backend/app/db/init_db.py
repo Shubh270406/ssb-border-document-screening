@@ -412,102 +412,112 @@ from sqlalchemy import inspect, text
 
 def _migrate_existing_tables():
     """Safely adds newly defined columns and fixes legacy foreign keys in existing tables."""
-    inspector = inspect(engine)
-    table_names = inspector.get_table_names()
-    
-    with engine.begin() as conn:
-        # Check officers columns
-        if "officers" in table_names:
-            cols = {c["name"] for c in inspector.get_columns("officers")}
-            if "checkpoint_id" not in cols:
-                conn.execute(text("ALTER TABLE officers ADD COLUMN checkpoint_id VARCHAR(36)"))
-            if "status" not in cols:
-                conn.execute(text("ALTER TABLE officers ADD COLUMN status VARCHAR(20) DEFAULT 'ACTIVE'"))
-            if "created_at" not in cols:
-                conn.execute(text("ALTER TABLE officers ADD COLUMN created_at DATETIME"))
-            if "last_login" not in cols:
-                conn.execute(text("ALTER TABLE officers ADD COLUMN last_login DATETIME"))
-            if "assigned_checkpoints" not in cols:
-                conn.execute(text("ALTER TABLE officers ADD COLUMN assigned_checkpoints JSON"))
+    try:
+        inspector = inspect(engine)
+        table_names = inspector.get_table_names()
+        is_sqlite = "sqlite" in str(engine.url).lower()
+        
+        with engine.begin() as conn:
+            # Check officers columns
+            if "officers" in table_names:
+                cols = {c["name"] for c in inspector.get_columns("officers")}
+                for col_name, col_sql in [
+                    ("checkpoint_id", "VARCHAR(36)"),
+                    ("status", "VARCHAR(20) DEFAULT 'ACTIVE'"),
+                    ("created_at", "DATETIME"),
+                    ("last_login", "DATETIME"),
+                    ("assigned_checkpoints", "JSON")
+                ]:
+                    if col_name not in cols:
+                        try:
+                            conn.execute(text(f"ALTER TABLE officers ADD COLUMN {col_name} {col_sql}"))
+                        except Exception:
+                            pass
 
-        # Check traveler_biometrics columns
-        if "traveler_biometrics" in table_names:
-            cols = {c["name"] for c in inspector.get_columns("traveler_biometrics")}
-            if "embedding_engine" not in cols:
-                conn.execute(text("ALTER TABLE traveler_biometrics ADD COLUMN embedding_engine VARCHAR(50) DEFAULT 'OpenCV-SpatialGradient-512D'"))
-            if "embedding_dimension" not in cols:
-                conn.execute(text("ALTER TABLE traveler_biometrics ADD COLUMN embedding_dimension INTEGER DEFAULT 512"))
-            if "status" not in cols:
-                conn.execute(text("ALTER TABLE traveler_biometrics ADD COLUMN status VARCHAR(20) DEFAULT 'ACTIVE'"))
+            # Check traveler_biometrics columns
+            if "traveler_biometrics" in table_names:
+                cols = {c["name"] for c in inspector.get_columns("traveler_biometrics")}
+                for col_name, col_sql in [
+                    ("embedding_engine", "VARCHAR(50) DEFAULT 'OpenCV-SpatialGradient-512D'"),
+                    ("embedding_dimension", "INTEGER DEFAULT 512"),
+                    ("status", "VARCHAR(20) DEFAULT 'ACTIVE'")
+                ]:
+                    if col_name not in cols:
+                        try:
+                            conn.execute(text(f"ALTER TABLE traveler_biometrics ADD COLUMN {col_name} {col_sql}"))
+                        except Exception:
+                            pass
 
-        # Check screening_logs columns
-        if "screening_logs" in table_names:
-            cols = {c["name"] for c in inspector.get_columns("screening_logs")}
-            if "checkpoint_id" not in cols:
-                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN checkpoint_id VARCHAR(50)"))
-            if "processing_time_ms" not in cols:
-                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN processing_time_ms FLOAT DEFAULT 0.0"))
-            if "ocr_time_ms" not in cols:
-                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN ocr_time_ms FLOAT DEFAULT 0.0"))
-            if "forensics_time_ms" not in cols:
-                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN forensics_time_ms FLOAT DEFAULT 0.0"))
-            if "biometric_time_ms" not in cols:
-                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN biometric_time_ms FLOAT DEFAULT 0.0"))
-            if "pipeline_version" not in cols:
-                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN pipeline_version VARCHAR(20) DEFAULT '2.0.0'"))
-            if "screening_mode" not in cols:
-                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN screening_mode VARCHAR(30) DEFAULT 'FULL'"))
-            if "is_synthetic" not in cols:
-                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN is_synthetic BOOLEAN DEFAULT 0"))
-            if "source_type" not in cols:
-                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN source_type VARCHAR(30) DEFAULT 'OPERATIONAL'"))
-            if "system_recommendation" not in cols:
-                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN system_recommendation VARCHAR(20) DEFAULT 'APPROVE'"))
-            if "liveness_passed" not in cols:
-                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN liveness_passed BOOLEAN"))
-            if "biometric_match_status" not in cols:
-                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN biometric_match_status VARCHAR(30)"))
-            if "reference_match_json" not in cols:
-                conn.execute(text("ALTER TABLE screening_logs ADD COLUMN reference_match_json TEXT"))
+            # Check screening_logs columns
+            if "screening_logs" in table_names:
+                cols = {c["name"] for c in inspector.get_columns("screening_logs")}
+                for col_name, col_sql in [
+                    ("checkpoint_id", "VARCHAR(50)"),
+                    ("processing_time_ms", "FLOAT DEFAULT 0.0"),
+                    ("ocr_time_ms", "FLOAT DEFAULT 0.0"),
+                    ("forensics_time_ms", "FLOAT DEFAULT 0.0"),
+                    ("biometric_time_ms", "FLOAT DEFAULT 0.0"),
+                    ("pipeline_version", "VARCHAR(20) DEFAULT '2.0.0'"),
+                    ("screening_mode", "VARCHAR(30) DEFAULT 'FULL'"),
+                    ("is_synthetic", "BOOLEAN DEFAULT FALSE"),
+                    ("source_type", "VARCHAR(30) DEFAULT 'OPERATIONAL'"),
+                    ("system_recommendation", "VARCHAR(20) DEFAULT 'APPROVE'"),
+                    ("liveness_passed", "BOOLEAN"),
+                    ("biometric_match_status", "VARCHAR(30)"),
+                    ("reference_match_json", "TEXT")
+                ]:
+                    if col_name not in cols:
+                        try:
+                            conn.execute(text(f"ALTER TABLE screening_logs ADD COLUMN {col_name} {col_sql}"))
+                        except Exception:
+                            pass
 
-            # If legacy officer_id or checkpoint_id FK constraint exists in SQLite, recreate screening_logs cleanly
-            fk_list = inspector.get_foreign_keys("screening_logs")
-            if any(fk.get("referred_table") == "officers" for fk in fk_list):
-                conn.execute(text("PRAGMA foreign_keys=OFF;"))
-                conn.execute(text("CREATE TABLE IF NOT EXISTS screening_logs_backup AS SELECT * FROM screening_logs;"))
-                conn.execute(text("DROP TABLE screening_logs;"))
-                Base.metadata.tables["screening_logs"].create(conn)
-                conn.execute(text("""
-                    INSERT INTO screening_logs (
-                        id, timestamp, checkpoint_id, checkpoint_location, officer_id,
-                        document_type, document_number, holder_name, raw_document_image_path,
-                        raw_live_photo_path, tamper_heatmap_path, extracted_data_json,
-                        validation_flags_json, tampering_score, face_match_score,
-                        overall_risk_score, risk_level, officer_decision, officer_notes,
-                        prev_log_hash, record_hash, processing_time_ms, ocr_time_ms,
-                        forensics_time_ms, biometric_time_ms, pipeline_version,
-                        screening_mode, is_synthetic, source_type, system_recommendation,
-                        liveness_passed, biometric_match_status, reference_match_json
-                    )
-                    SELECT 
-                        id, timestamp, checkpoint_id, checkpoint_location, officer_id,
-                        document_type, document_number, holder_name, raw_document_image_path,
-                        raw_live_photo_path, tamper_heatmap_path, extracted_data_json,
-                        validation_flags_json, tampering_score, face_match_score,
-                        overall_risk_score, risk_level, officer_decision, officer_notes,
-                        prev_log_hash, record_hash, processing_time_ms, ocr_time_ms,
-                        forensics_time_ms, biometric_time_ms, pipeline_version,
-                        COALESCE(screening_mode, 'FULL'),
-                        COALESCE(is_synthetic, 0),
-                        COALESCE(source_type, 'OPERATIONAL'),
-                        COALESCE(system_recommendation, 'APPROVE'),
-                        liveness_passed,
-                        biometric_match_status,
-                        reference_match_json
-                    FROM screening_logs_backup;
-                """))
-                conn.execute(text("DROP TABLE screening_logs_backup;"))
-                conn.execute(text("PRAGMA foreign_keys=ON;"))
+                # If legacy officer_id or checkpoint_id FK constraint exists in SQLite, recreate screening_logs cleanly
+                if is_sqlite:
+                    fk_list = inspector.get_foreign_keys("screening_logs")
+                    if any(fk.get("referred_table") == "officers" for fk in fk_list):
+                        try:
+                            conn.execute(text("PRAGMA foreign_keys=OFF;"))
+                            conn.execute(text("DROP TABLE IF EXISTS screening_logs_backup;"))
+                            conn.execute(text("CREATE TABLE screening_logs_backup AS SELECT * FROM screening_logs;"))
+                            conn.execute(text("DROP TABLE screening_logs;"))
+                            Base.metadata.tables["screening_logs"].create(conn)
+                            conn.execute(text("""
+                                INSERT INTO screening_logs (
+                                    id, timestamp, checkpoint_id, checkpoint_location, officer_id,
+                                    document_type, document_number, holder_name, raw_document_image_path,
+                                    raw_live_photo_path, tamper_heatmap_path, extracted_data_json,
+                                    validation_flags_json, tampering_score, face_match_score,
+                                    overall_risk_score, risk_level, officer_decision, officer_notes,
+                                    prev_log_hash, record_hash, processing_time_ms, ocr_time_ms,
+                                    forensics_time_ms, biometric_time_ms, pipeline_version,
+                                    screening_mode, is_synthetic, source_type, system_recommendation,
+                                    liveness_passed, biometric_match_status, reference_match_json
+                                )
+                                SELECT 
+                                    id, timestamp, checkpoint_id, checkpoint_location, officer_id,
+                                    document_type, document_number, holder_name, raw_document_image_path,
+                                    raw_live_photo_path, tamper_heatmap_path, extracted_data_json,
+                                    validation_flags_json, tampering_score, face_match_score,
+                                    overall_risk_score, risk_level, officer_decision, officer_notes,
+                                    prev_log_hash, record_hash, processing_time_ms, ocr_time_ms,
+                                    forensics_time_ms, biometric_time_ms, pipeline_version,
+                                    COALESCE(screening_mode, 'FULL'),
+                                    COALESCE(is_synthetic, 0),
+                                    COALESCE(source_type, 'OPERATIONAL'),
+                                    COALESCE(system_recommendation, 'APPROVE'),
+                                    liveness_passed,
+                                    biometric_match_status,
+                                    reference_match_json
+                                FROM screening_logs_backup;
+                            """))
+                            conn.execute(text("DROP TABLE screening_logs_backup;"))
+                            conn.execute(text("PRAGMA foreign_keys=ON;"))
+                        except Exception:
+                            pass
+    except Exception as e:
+        import logging
+        logging.getLogger("uvicorn.error").warning(f"Non-fatal migration check notice: {e}")
 
 
 def init_db():
@@ -632,26 +642,35 @@ def init_db():
             db.add_all(new_black_records)
         db.commit()
 
-        # 5. Ensure Screening Log Cryptographic Provenance
-        logs = db.query(ScreeningLog).order_by(ScreeningLog.timestamp.asc(), ScreeningLog.id.asc()).all()
-        if logs:
-            prev_hash = GENESIS_HASH
-            for log in logs:
-                log.prev_log_hash = prev_hash
-                log.record_hash = compute_record_hash(
-                    record_id=log.id,
-                    timestamp_str=log.timestamp,
-                    checkpoint_location=log.checkpoint_location,
-                    officer_id=log.officer_id,
-                    document_type=log.document_type,
-                    document_number=log.document_number,
-                    overall_risk_score=log.overall_risk_score,
-                    risk_level=log.risk_level,
-                    officer_decision=log.officer_decision,
-                    prev_log_hash=prev_hash
-                )
-                prev_hash = log.record_hash
-            db.commit()
+        # 5. Ensure Screening Log Cryptographic Provenance (only if uninitialized)
+        first_log = db.query(ScreeningLog).order_by(ScreeningLog.timestamp.asc(), ScreeningLog.id.asc()).first()
+        last_log = db.query(ScreeningLog).order_by(ScreeningLog.timestamp.desc(), ScreeningLog.id.desc()).first()
+        needs_chain_init = False
+        if first_log and (not first_log.record_hash or first_log.prev_log_hash != GENESIS_HASH):
+            needs_chain_init = True
+        elif last_log and not last_log.record_hash:
+            needs_chain_init = True
+
+        if needs_chain_init:
+            logs = db.query(ScreeningLog).order_by(ScreeningLog.timestamp.asc(), ScreeningLog.id.asc()).all()
+            if logs:
+                prev_hash = GENESIS_HASH
+                for log in logs:
+                    log.prev_log_hash = prev_hash
+                    log.record_hash = compute_record_hash(
+                        record_id=log.id,
+                        timestamp_str=log.timestamp,
+                        checkpoint_location=log.checkpoint_location,
+                        officer_id=log.officer_id,
+                        document_type=log.document_type,
+                        document_number=log.document_number,
+                        overall_risk_score=log.overall_risk_score,
+                        risk_level=log.risk_level,
+                        officer_decision=log.officer_decision,
+                        prev_log_hash=prev_hash
+                    )
+                    prev_hash = log.record_hash
+                db.commit()
 
         # 6. Database initialized cleanly without injecting fake screening logs
         # To populate synthetic benchmark records for testing, run scripts/redistribute_and_populate_db.py explicitly.
