@@ -200,6 +200,7 @@ async def scan_document(
     validation_seconds = 0.0
     tampering_seconds = 0.0
     doc_face_crop = None
+    doc_face_crop_url = None
     doc_face_emb = None
     tampering_data = {
         "ela_score": 0.0,
@@ -300,6 +301,13 @@ async def scan_document(
         doc_face_crop = face_service.crop_face(doc_np)
         if doc_face_crop is not None:
             doc_face_emb = face_service.compute_embedding(doc_face_crop)
+            try:
+                crop_fname = f"crop_doc_{uuid.uuid4().hex}.jpg"
+                crop_fpath = os.path.join(UPLOAD_DIR, crop_fname)
+                cv2.imwrite(crop_fpath, doc_face_crop)
+                doc_face_crop_url = f"/static/uploads/{crop_fname}"
+            except Exception:
+                doc_face_crop_url = None
     else:
         validation_flags = []
 
@@ -308,7 +316,8 @@ async def scan_document(
     live_photo_path = None
     live_face_crop = None
     live_face_emb = None
-    similarity_score = 0.0
+    similarity_score: Optional[float] = None
+    final_match_status = "NOT_RUN"
     liveness_passed = None
     liveness_msg = "Live biometric verification not requested in DOCUMENT ONLY mode"
     liveness_steps = None
@@ -342,10 +351,39 @@ async def scan_document(
         liveness_passed, liveness_msg, liveness_steps = liveness_service.verify_liveness(live_np, challenge_state=challenge_state)
 
         # 1:1 cross-match ONLY if both document and traveler face exist
-        if doc_face_crop is not None and live_face_crop is not None:
-            similarity_score = face_service.calculate_similarity_score(doc_face_crop, live_face_crop)
-        else:
-            similarity_score = 0.0
+        if effective_mode in ["FULL", "SYNTHETIC"]:
+            if doc_face_crop is None:
+                similarity_score = None
+                final_match_status = "DOCUMENT_FACE_UNAVAILABLE"
+                validation_flags.append({
+                    "code": "DOCUMENT_FACE_UNAVAILABLE",
+                    "title": "Document Portrait Unavailable",
+                    "message": "Bearer facial photograph could not be localized on the identity card substrate. Biometric 1:1 cross-match unavailable.",
+                    "severity": "MEDIUM",
+                    "source": "Biometrics"
+                })
+            elif live_face_crop is None:
+                similarity_score = None
+                final_match_status = "LIVE_FACE_NOT_DETECTED"
+                validation_flags.append({
+                    "code": "LIVE_FACE_NOT_DETECTED",
+                    "title": "Live Face Not Detected",
+                    "message": "Traveler face was not detected in the live camera acquisition frame. Biometric 1:1 cross-match unavailable.",
+                    "severity": "HIGH",
+                    "source": "Biometrics"
+                })
+            else:
+                similarity_score = face_service.calculate_similarity_score(doc_face_crop, live_face_crop)
+                if similarity_score is not None:
+                    final_match_status = "MATCH" if similarity_score >= 70.0 else "REVIEW" if similarity_score >= 50.0 else "MISMATCH"
+                else:
+                    final_match_status = "REVIEW"
+        elif effective_mode == "DOCUMENT_ONLY":
+            final_match_status = "NOT_RUN"
+            similarity_score = None
+        elif effective_mode == "BIOMETRIC_ONLY":
+            final_match_status = "NOT_RUN" if not reference_match_flag else "MATCH"
+            similarity_score = None
 
         # In BIOMETRIC_ONLY mode: Reference Biometric Lookup against synthetic reference database
         if effective_mode == "BIOMETRIC_ONLY" and live_face_crop is not None:
@@ -466,7 +504,7 @@ async def scan_document(
         final_match_status = "NOT_RUN" if not reference_match_flag else "MATCH"
     else:
         final_similarity = similarity_score
-        final_match_status = "MATCH" if similarity_score >= 70.0 else "REVIEW" if similarity_score >= 50.0 else "MISMATCH"
+        # final_match_status is already set above (MATCH, REVIEW, MISMATCH, DOCUMENT_FACE_UNAVAILABLE, LIVE_FACE_NOT_DETECTED)
 
     is_synth_screening = bool(scenario_key or effective_mode == "SYNTHETIC" or document_source == "synthetic" or live_source == "synthetic")
     source_type_val = "SYNTHETIC" if is_synth_screening else "OPERATIONAL"
@@ -486,7 +524,7 @@ async def scan_document(
         extracted_data_json=extracted_fields,
         validation_flags_json=[f.model_dump() for f in risk_summary["flags"]],
         tampering_score=tampering_data["overall_tampering_score"],
-        face_match_score=similarity_score,
+        face_match_score=similarity_score if similarity_score is not None else 0.0,
         overall_risk_score=risk_summary["overall_risk_score"],
         risk_level=risk_summary["risk_level"],
         officer_decision="PENDING",
@@ -573,7 +611,8 @@ async def scan_document(
             "duplicate_identity_flag": duplicate_flag,
             "duplicate_matched_doc": dup_doc,
             "reference_match_flag": reference_match_flag,
-            "reference_match_details": reference_match_details
+            "reference_match_details": reference_match_details,
+            "doc_face_crop_url": doc_face_crop_url
         },
         risk_assessment={
             "overall_risk_score": risk_summary["overall_risk_score"],
@@ -806,11 +845,17 @@ async def verify_face(
         duplicate_flag, dup_doc = check_duplicate_identity(db, doc_emb, document_number)
 
     if doc_face_crop is None:
-        status_str = "NOT_RUN"
+        status_str = "DOCUMENT_FACE_UNAVAILABLE"
         final_sim = None
-    else:
+    elif live_face_crop is None:
+        status_str = "LIVE_FACE_NOT_DETECTED"
+        final_sim = None
+    elif similarity_score is not None:
         status_str = "MATCH" if similarity_score >= 70.0 else "REVIEW" if similarity_score >= 50.0 else "MISMATCH"
         final_sim = similarity_score
+    else:
+        status_str = "REVIEW"
+        final_sim = None
 
     return {
         "status": "SUCCESS",

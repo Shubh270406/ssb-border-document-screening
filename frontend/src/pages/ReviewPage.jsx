@@ -353,9 +353,10 @@ export default function ReviewPage({ user }) {
 
           {/* Biometric Comparison Workspace */}
           <BiometricComparison
-            docPhotoUrl={screening.raw_document_url}
+            docPhotoUrl={screening.face_verification?.doc_face_crop_url || screening.raw_document_url}
             livePhotoUrl={screening.raw_live_photo_url}
             similarityScore={screening.face_verification?.similarity_score}
+            biometricMatchStatus={screening.face_verification?.match_status || screening.biometric_match_status}
             livenessPassed={screening.face_verification?.liveness_passed}
             engine={screening.face_verification?.engine}
             duplicateFlag={screening.face_verification?.duplicate_identity_flag}

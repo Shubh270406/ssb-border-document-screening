@@ -14,11 +14,24 @@ class PassportParser(BaseDocumentParser):
 
     def detect(self, text_lines: List[str], raw_text: str) -> bool:
         text_upper = raw_text.upper()
-        if "PASSPORT" in text_upper or "REPUBLIC OF INDIA" in text_upper:
-            return True
+        # 1. Physical ICAO MRZ indicator lines
         for line in text_lines:
-            if line.startswith("P<") or line.startswith("P1") or "IND<<" in line:
+            clean_l = line.strip()
+            if clean_l.startswith("P<") or clean_l.startswith("P1") or "IND<<" in clean_l or clean_l.startswith("P/"):
                 return True
+        if "P<IND" in text_upper:
+            return True
+
+        # 2. Explicit Passport Terminology
+        if "PASSPORT" in text_upper:
+            return True
+
+        # 3. Country header combined with standard passport fields
+        if "REPUBLIC OF INDIA" in text_upper and any(
+            k in text_upper for k in ["TYPE P", "CODE IND", "PASSPORT NO", "SURNAME", "GIVEN NAME"]
+        ):
+            return True
+
         return False
 
     def extract(

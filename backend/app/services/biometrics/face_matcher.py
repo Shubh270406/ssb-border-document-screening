@@ -93,10 +93,45 @@ class FaceMatcherService:
             return "ArcFace R50 ONNX — LOCAL"
         return "OpenCV Spatial-Gradient 512-D — LOCAL FALLBACK"
 
+    def _run_cascade_multi_strategy(self, gray: np.ndarray, min_size: Tuple[int, int] = (30, 30)) -> List[Tuple[int, int, int, int]]:
+        """Runs progressive multi-strategy Haar cascade detection across normal, CLAHE, and equalized contrasts."""
+        if self.face_cascade.empty() or gray is None or gray.size == 0:
+            return []
+
+        # Strategy A: Baseline Grayscale
+        try:
+            faces = self.face_cascade.detectMultiScale(gray, scaleFactor=1.08, minNeighbors=4, minSize=min_size)
+            if len(faces) > 0:
+                return list(faces)
+        except Exception:
+            pass
+
+        # Strategy B: CLAHE (Adaptive Histogram Equalization for degraded/shadowed ID card photos)
+        try:
+            clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
+            clahe_gray = clahe.apply(gray)
+            faces = self.face_cascade.detectMultiScale(clahe_gray, scaleFactor=1.05, minNeighbors=3, minSize=min_size)
+            if len(faces) > 0:
+                return list(faces)
+        except Exception:
+            pass
+
+        # Strategy C: Global Histogram Equalization with relaxed neighbors
+        try:
+            eq_gray = cv2.equalizeHist(gray)
+            relaxed_min = (max(20, min_size[0] - 10), max(20, min_size[1] - 10))
+            faces = self.face_cascade.detectMultiScale(eq_gray, scaleFactor=1.05, minNeighbors=2, minSize=relaxed_min)
+            if len(faces) > 0:
+                return list(faces)
+        except Exception:
+            pass
+
+        return []
+
     def crop_face(self, image_np: np.ndarray) -> Optional[np.ndarray]:
         """
-        Detects primary face bounding box and extracts aligned face crop.
-        Returns None if image is empty or invalid.
+        Detects primary face bounding box and extracts aligned face crop using multi-strategy detection.
+        Returns None if no genuine face is detected. Strictly fails closed — NEVER returns an arbitrary non-face image slice.
         """
         if image_np is None or image_np.size == 0:
             return None
@@ -104,33 +139,43 @@ class FaceMatcherService:
         gray = cv2.cvtColor(image_np, cv2.COLOR_BGR2GRAY) if len(image_np.shape) == 3 else image_np
         h, w = gray.shape[:2]
 
-        if not self.face_cascade.empty():
-            try:
-                faces = self.face_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=3, minSize=(40, 40))
-                if len(faces) > 0:
-                    # Select largest detected face
-                    x, y, fw, fh = sorted(faces, key=lambda f: f[2] * f[3], reverse=True)[0]
-                    mx = max(0, x - int(fw * 0.1))
-                    my = max(0, y - int(fh * 0.1))
-                    mw = min(w - mx, int(fw * 1.2))
-                    mh = min(h - my, int(fh * 1.2))
-                    crop = image_np[my:my+mh, mx:mx+mw]
-                    if crop.size > 0:
-                        return crop
-            except Exception:
-                pass
-
-        # Robust heuristic fallback
-        try:
-            if w > h: # Horizontal document (photo typically on left third)
-                crop = image_np[int(h * 0.20):int(h * 0.65), int(w * 0.05):int(w * 0.28)]
-            else: # Vertical portrait / live capture
-                crop = image_np[int(h * 0.20):int(h * 0.80), int(w * 0.20):int(w * 0.80)]
+        # 1. Full-image multi-strategy detection
+        faces = self._run_cascade_multi_strategy(gray, min_size=(35, 35))
+        if len(faces) > 0:
+            x, y, fw, fh = sorted(faces, key=lambda f: f[2] * f[3], reverse=True)[0]
+            mx = max(0, x - int(fw * 0.1))
+            my = max(0, y - int(fh * 0.1))
+            mw = min(w - mx, int(fw * 1.2))
+            mh = min(h - my, int(fh * 1.2))
+            crop = image_np[my:my+mh, mx:mx+mw]
             if crop.size > 0:
                 return crop
-        except Exception:
-            pass
 
+        # 2. Document layout candidate proposals (run actual cascade inside photo regions)
+        if w > h:
+            proposals = [
+                # Left photo quadrant (Passport, Voter ID, standard Aadhaar)
+                (int(w * 0.02), int(h * 0.08), int(w * 0.45), int(h * 0.88)),
+                # Right photo quadrant (PVC Aadhaar card variant)
+                (int(w * 0.52), int(h * 0.08), int(w * 0.46), int(h * 0.88))
+            ]
+            for px, py, pw, ph in proposals:
+                sub_gray = gray[py:py+ph, px:px+pw]
+                if sub_gray.size > 0:
+                    sub_faces = self._run_cascade_multi_strategy(sub_gray, min_size=(25, 25))
+                    if len(sub_faces) > 0:
+                        fx, fy, ffw, ffh = sorted(sub_faces, key=lambda f: f[2] * f[3], reverse=True)[0]
+                        abs_x = px + fx
+                        abs_y = py + fy
+                        mx = max(0, abs_x - int(ffw * 0.1))
+                        my = max(0, abs_y - int(ffh * 0.1))
+                        mw = min(w - mx, int(ffw * 1.2))
+                        mh = min(h - my, int(ffh * 1.2))
+                        crop = image_np[my:my+mh, mx:mx+mw]
+                        if crop.size > 0:
+                            return crop
+
+        # Fail closed: No genuine face detected. NEVER return an arbitrary image slice.
         return None
 
     def compute_embedding(self, face_crop: Optional[np.ndarray]) -> np.ndarray:
@@ -149,13 +194,14 @@ class FaceMatcherService:
         # 2. Graceful offline fallback
         return self.fallback_extractor.extract_embedding(face_crop)
 
-    def calculate_similarity_score(self, crop1: Optional[np.ndarray], crop2: Optional[np.ndarray]) -> float:
+    def calculate_similarity_score(self, crop1: Optional[np.ndarray], crop2: Optional[np.ndarray]) -> Optional[float]:
         """
         Calculates biometric facial similarity percentage between document face photo
         and live traveler capture using central facial structure patch MAE.
+        Returns None if either face crop is missing. Strictly fails closed.
         """
         if crop1 is None or crop2 is None or crop1.size == 0 or crop2.size == 0:
-            return 50.0
+            return None
 
         try:
             r1 = cv2.resize(crop1, (96, 96))
@@ -171,12 +217,12 @@ class FaceMatcherService:
             score = max(0.0, min(100.0, 100.0 - (max(0.0, mae - 12.0) * 1.55)))
             return round(score, 2)
         except Exception:
-            return 50.0
+            return None
 
-    def calculate_cosine_similarity(self, emb1: np.ndarray, emb2: np.ndarray) -> float:
+    def calculate_cosine_similarity(self, emb1: Optional[np.ndarray], emb2: Optional[np.ndarray]) -> float:
         """Computes cosine similarity between two 512-D vectors mapped to 0-100%."""
         if emb1 is None or emb2 is None or np.all(emb1 == 0) or np.all(emb2 == 0):
-            return 50.0
+            return 0.0
 
         try:
             dot_product = float(np.dot(emb1, emb2))
@@ -184,13 +230,13 @@ class FaceMatcherService:
             norm2 = float(np.linalg.norm(emb2))
             
             if norm1 == 0 or norm2 == 0:
-                return 50.0
+                return 0.0
 
             cosine = dot_product / (norm1 * norm2)
             match_percentage = max(0.0, min(100.0, (cosine + 1.0) / 2.0 * 100.0))
             return round(match_percentage, 2)
         except Exception:
-            return 50.0
+            return 0.0
 
     def check_duplicate_identity(
         self,

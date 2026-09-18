@@ -7,6 +7,7 @@ export default function BiometricComparison({
   docPhotoUrl,
   livePhotoUrl,
   similarityScore = null,
+  biometricMatchStatus = null,
   livenessPassed = true,
   engine = 'OpenCV Spatial-Gradient 512-D Local Fallback',
   duplicateFlag = false,
@@ -22,16 +23,25 @@ export default function BiometricComparison({
   const isBiometricOnly = screeningMode === 'BIOMETRIC_ONLY' || (!hasDoc && hasLive);
 
   const numericScore = typeof similarityScore === 'number' ? similarityScore : parseFloat(similarityScore);
-  const hasScore = !isNaN(numericScore) && numericScore !== null;
+  const hasScore = !isNaN(numericScore) && numericScore !== null && similarityScore !== null;
 
   const isMatch = hasScore && numericScore >= 70.0;
   const isReview = hasScore && numericScore >= 50.0 && numericScore < 70.0;
 
   let matchStatus = 'NOT RUN';
   let matchType = 'neutral';
-  if (hasDoc && hasLive && hasScore) {
+  if (biometricMatchStatus === 'DOCUMENT_FACE_UNAVAILABLE') {
+    matchStatus = 'DOC FACE UNAVAILABLE';
+    matchType = 'warning';
+  } else if (biometricMatchStatus === 'LIVE_FACE_NOT_DETECTED') {
+    matchStatus = 'LIVE FACE NOT DETECTED';
+    matchType = 'warning';
+  } else if (hasDoc && hasLive && hasScore) {
     matchStatus = isMatch ? 'MATCH' : isReview ? 'BORDERLINE' : 'MISMATCH';
     matchType = isMatch ? 'success' : isReview ? 'warning' : 'danger';
+  } else if (biometricMatchStatus) {
+    matchStatus = biometricMatchStatus;
+    matchType = biometricMatchStatus === 'MATCH' ? 'success' : 'neutral';
   }
 
   const docSrc = docPhotoUrl ? resolveAssetUrl(docPhotoUrl) : null;
@@ -91,8 +101,11 @@ export default function BiometricComparison({
           <div className="text-[11px] text-ink-secondary truncate">
             Bearer:{' '}
             <strong className="text-ink font-medium">
-              {hasDoc ? extractedName : 'NOT AVAILABLE'}
+              {hasDoc ? (extractedName || 'NOT DETECTED') : 'NOT AVAILABLE'}
             </strong>
+            {biometricMatchStatus === 'DOCUMENT_FACE_UNAVAILABLE' && (
+              <span className="ml-1 text-[10px] text-amber-500 font-mono">(Face Not Localized)</span>
+            )}
           </div>
         </div>
 
@@ -150,6 +163,14 @@ export default function BiometricComparison({
                   / threshold 70.0%
                 </span>
               </>
+            ) : biometricMatchStatus === 'DOCUMENT_FACE_UNAVAILABLE' ? (
+              <span className="font-mono-code text-xs font-semibold text-amber-500">
+                DOCUMENT FACE UNAVAILABLE
+              </span>
+            ) : biometricMatchStatus === 'LIVE_FACE_NOT_DETECTED' ? (
+              <span className="font-mono-code text-xs font-semibold text-amber-500">
+                LIVE FACE NOT DETECTED
+              </span>
             ) : (
               <span className="font-mono-code text-xs font-semibold text-ink-tertiary">
                 NOT RUN {isBiometricOnly ? '(No Document Photo)' : '(Input Missing)'}

@@ -135,15 +135,34 @@ export default function VerificationPipeline({
       key: 'biometrics',
       name: 'BIOMETRICS',
       icon: ScanFace,
-      status: !hasLive ? 'SKIPPED' : !hasDoc ? 'PASS' : (faceScore != null && !isFaceMatch ? 'FAIL' : 'PASS'),
+      status: !hasLive
+        ? 'SKIPPED'
+        : biometrics.match_status === 'DOCUMENT_FACE_UNAVAILABLE' || biometrics.match_status === 'LIVE_FACE_NOT_DETECTED'
+        ? 'REVIEW'
+        : !hasDoc
+        ? 'PASS'
+        : (faceScore != null && !isFaceMatch ? 'FAIL' : 'PASS'),
       statusText: !hasLive
         ? 'Not Run (No Live Photo)'
+        : biometrics.match_status === 'DOCUMENT_FACE_UNAVAILABLE'
+        ? 'DOCUMENT FACE UNAVAILABLE'
+        : biometrics.match_status === 'LIVE_FACE_NOT_DETECTED'
+        ? 'LIVE FACE NOT DETECTED'
         : !hasDoc
         ? 'Biometric Acquisition Active (1:1 Skipped)'
         : (faceScore != null ? `${faceScore}% Similarity (${isFaceMatch ? 'MATCH' : 'MISMATCH'})` : 'Biometrics Completed'),
       timing: hasLive ? (timings?.biometric_time_ms ? `${timings.biometric_time_ms}ms` : timings?.biometrics_seconds ? `${(timings.biometrics_seconds * 1000).toFixed(0)}ms` : null) : null,
       details: [
-        { label: 'Similarity Score', value: hasDoc && faceScore != null ? `${faceScore}% (Threshold: 70.0%)` : 'NOT RUN (No 1:1 Reference)' },
+        {
+          label: 'Similarity Score',
+          value: biometrics.match_status === 'DOCUMENT_FACE_UNAVAILABLE'
+            ? 'DOCUMENT FACE UNAVAILABLE'
+            : biometrics.match_status === 'LIVE_FACE_NOT_DETECTED'
+            ? 'LIVE FACE NOT DETECTED'
+            : hasDoc && faceScore != null
+            ? `${faceScore}% (Threshold: 70.0%)`
+            : 'NOT RUN (No 1:1 Reference)'
+        },
         { label: 'Embedding Method', value: biometrics.engine || 'OpenCV Spatial-Gradient 512-D Local Fallback' },
         { label: 'Duplicate Check', value: hasDoc ? (biometrics.duplicate_identity_flag ? 'DUPLICATE RECORD DETECTED' : 'Clear (No Prior Face Hit)') : 'NOT APPLICABLE' },
       ],
@@ -154,27 +173,33 @@ export default function VerificationPipeline({
       icon: ScanFace,
       status: !hasLive
         ? 'SKIPPED'
-        : livenessPassed
+        : livenessPassed === true
         ? 'PASS'
-        : isLivenessUnverified
-        ? 'REVIEW'
-        : 'FAIL',
+        : livenessPassed === false
+        ? 'FAIL'
+        : 'REVIEW',
       statusText: !hasLive
         ? 'Not Run (No Live Photo)'
-        : livenessPassed
-        ? 'Active Liveness Verified'
+        : livenessPassed === true
+        ? 'VERIFIED'
+        : livenessPassed === false
+        ? 'FAILED'
         : isLivenessUnverified
-        ? 'Unverified (Manual Override)'
-        : 'Liveness Failed / Spoof Warning',
+        ? 'MANUAL_OVERRIDE'
+        : 'INCOMPLETE',
       timing: null,
       details: !hasLive
         ? [{ label: 'Liveness Status', value: 'NOT RUN' }]
         : [
             {
               label: 'Liveness Status',
-              value: livenessPassed
-                ? 'Active 4-Step Challenge Confirmed'
-                : biometrics.liveness_details || (isLivenessUnverified ? 'Unverified / Operator Override' : 'Liveness Failed'),
+              value: livenessPassed === true
+                ? 'VERIFIED (Active 4-Step Challenge Confirmed)'
+                : livenessPassed === false
+                ? 'FAILED (Spoofing / Low Texture Rejection)'
+                : isLivenessUnverified
+                ? 'MANUAL_OVERRIDE (Operator Bypassed)'
+                : 'INCOMPLETE (Required Challenges Missing)',
             },
             {
               label: 'Presentation Attack Check',

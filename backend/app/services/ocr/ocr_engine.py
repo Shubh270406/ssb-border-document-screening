@@ -10,6 +10,38 @@ from app.services.ocr.dl_parser import DrivingLicenceParser
 from app.services.ocr.voter_id_parser import VoterIDParser
 from app.core.config import SAMPLE_DOCUMENTS_DIR
 
+class UnknownDocumentParser(BaseDocumentParser):
+    """Fallback parser for unrecognized or unsupported identity documents."""
+
+    @property
+    def document_type(self) -> str:
+        return "UNKNOWN"
+
+    def detect(self, text_lines: List[str], raw_text: str) -> bool:
+        return False
+
+    def extract(
+        self,
+        image_np: np.ndarray,
+        text_lines: List[str],
+        raw_text: str,
+        meta_data: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
+        return {
+            "document_number": {"value": "NOT_DETECTED", "confidence": 0.0},
+            "name": {"value": "NOT_DETECTED", "confidence": 0.0},
+            "dob": {"value": "NOT_DETECTED", "confidence": 0.0}
+        }
+
+    def validate(self, extracted_fields: Dict[str, Any], raw_lines: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+        return [{
+            "code": "UNKNOWN_DOCUMENT_FORMAT",
+            "title": "Unrecognized Document Type",
+            "message": "Document substrate format does not match any recognized passport, Aadhaar, voter ID, or driving licence standard.",
+            "severity": "MEDIUM",
+            "source": "Validation"
+        }]
+
 class OCREngine:
     """
     Orchestrates:
@@ -25,6 +57,7 @@ class OCREngine:
             DrivingLicenceParser(),
             VoterIDParser()
         ]
+        self.unknown_parser = UnknownDocumentParser()
 
     def preprocess_image(self, image_np: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         """
@@ -125,14 +158,30 @@ class OCREngine:
                     break
 
         if active_parser is None:
+            matches: List[BaseDocumentParser] = []
             for p in self.parsers:
                 if p.detect(raw_ocr_lines, raw_text):
-                    active_parser = p
-                    break
+                    matches.append(p)
 
-        # Default fallback to PassportParser
+            if matches:
+                # Disambiguate if multiple parsers match:
+                # Passports strictly require MRZ lines or explicit PASSPORT keyword
+                has_passport_mrz = any(
+                    l.strip().startswith("P<") or l.strip().startswith("P1") or "IND<<" in l
+                    for l in raw_ocr_lines
+                )
+                if not has_passport_mrz:
+                    # Prefer specific national ID parser (Aadhaar, DL, VoterID)
+                    non_passports = [p for p in matches if p.document_type != "PASSPORT"]
+                    active_parser = non_passports[0] if non_passports else matches[0]
+                else:
+                    # Prefer Passport if MRZ is physically present
+                    passports = [p for p in matches if p.document_type == "PASSPORT"]
+                    active_parser = passports[0] if passports else matches[0]
+
+        # Fail-closed: Never default unrecognized documents to Passport
         if active_parser is None:
-            active_parser = self.parsers[0]
+            active_parser = self.unknown_parser
 
         extracted_fields = active_parser.extract(color_img, raw_ocr_lines, raw_text, meta_data)
         validation_flags = active_parser.validate(extracted_fields, raw_ocr_lines)

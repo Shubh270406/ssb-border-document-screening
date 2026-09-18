@@ -113,6 +113,30 @@ FLAG_CATALOG = {
         "severity": "MEDIUM",
         "default_message": "Traveler biometric captured under manual operator override. Active optical liveness challenges were not completed.",
         "source": "Biometrics"
+    },
+    "DOCUMENT_FACE_UNAVAILABLE": {
+        "title": "Document Portrait Unavailable",
+        "severity": "MEDIUM",
+        "default_message": "Bearer facial portrait could not be localized on the identity card substrate. Biometric 1:1 cross-match unavailable.",
+        "source": "Biometrics"
+    },
+    "LIVE_FACE_NOT_DETECTED": {
+        "title": "Live Face Not Detected",
+        "severity": "HIGH",
+        "default_message": "Traveler face was not detected in the live biometric optical stream.",
+        "source": "Biometrics"
+    },
+    "LIVENESS_INCOMPLETE": {
+        "title": "Liveness Verification Incomplete",
+        "severity": "MEDIUM",
+        "default_message": "Active optical liveness verification incomplete. Required behavioral challenges (head turns, eye blinks) were not completed.",
+        "source": "Biometrics"
+    },
+    "UNKNOWN_DOCUMENT_FORMAT": {
+        "title": "Unrecognized Document Type",
+        "severity": "MEDIUM",
+        "default_message": "Document substrate format does not match any recognized passport, Aadhaar, voter ID, or driving licence standard.",
+        "source": "Validation"
     }
 }
 
@@ -134,7 +158,7 @@ class RiskScoringEngine:
         self,
         validation_flags: List[ValidationFlag],
         tampering_score: float,
-        face_match_score: float,
+        face_match_score: Optional[float],
         liveness_passed: Optional[bool],
         duplicate_flag: bool,
         screening_mode: str = "FULL",
@@ -164,16 +188,17 @@ class RiskScoringEngine:
         val_score = min(100.0, val_score)
 
         # 2. Biometric Mismatch Sub-Score (0-100)
+        has_face_score = face_match_score is not None and isinstance(face_match_score, (int, float))
         if screening_mode == "BIOMETRIC_ONLY":
             # No document to compare with. Only penalize if liveness explicitly failed.
             face_mismatch_score = 0.0 if (liveness_passed is not False or is_manual_override) else 80.0
             tampering_score = 0.0
-        elif screening_mode == "DOCUMENT_ONLY":
-            # No live photo provided. Biometric mismatch does not apply.
+        elif screening_mode == "DOCUMENT_ONLY" or not has_face_score:
+            # No live photo provided OR face comparison unavailable (e.g. document photo missing)
             face_mismatch_score = 0.0
         else:
-            # FULL or SYNTHETIC mode: compute 1:1 cross-match mismatch
-            face_mismatch_score = max(0.0, 100.0 - face_match_score)
+            # FULL or SYNTHETIC mode with valid 1:1 cross-match score
+            face_mismatch_score = max(0.0, 100.0 - float(face_match_score))
             if liveness_passed is False and not is_manual_override:
                 face_mismatch_score = max(face_mismatch_score, 80.0)
 
@@ -188,7 +213,11 @@ class RiskScoringEngine:
         has_blacklist = any(
             f.code in ["BLACKLIST_MATCH", "BLACKLISTED_DOCUMENT"] for f in validation_flags
         )
-        has_severe_face_mismatch = (screening_mode in ["FULL", "SYNTHETIC"]) and (face_match_score < 45.0)
+        has_severe_face_mismatch = (
+            (screening_mode in ["FULL", "SYNTHETIC"]) and
+            has_face_score and
+            (float(face_match_score) < 45.0)
+        )
         has_severe_tampering = (screening_mode in ["FULL", "DOCUMENT_ONLY", "SYNTHETIC"]) and (tampering_score >= 45.0)
         has_invalid_id = (screening_mode in ["FULL", "DOCUMENT_ONLY", "SYNTHETIC"]) and any(
             f.code in ["INVALID_AADHAAR_VERHOEFF", "MRZ_CHECKSUM_MISMATCH"] for f in validation_flags
@@ -259,7 +288,7 @@ class RiskScoringEngine:
         self,
         flags: List[ValidationFlag],
         tampering_score: float,
-        face_match_score: float,
+        face_match_score: Optional[float],
         liveness_passed: Optional[bool],
         duplicate_flag: bool,
         screening_mode: str = "FULL",
@@ -294,7 +323,8 @@ class RiskScoringEngine:
                     source="Forensics"
                 ))
 
-        if screening_mode in ["FULL", "SYNTHETIC"]:
+        has_face_score = face_match_score is not None and isinstance(face_match_score, (int, float))
+        if screening_mode in ["FULL", "SYNTHETIC"] and has_face_score:
             if face_match_score < 70.0 and "FACE_MISMATCH" not in seen_codes:
                 out_flags.append(ValidationFlag(
                     code="FACE_MISMATCH",
@@ -319,6 +349,15 @@ class RiskScoringEngine:
                     title="Liveness Verification Failed",
                     message="Live traveler photo failed basic liveness check (Potential paper print or screen replay attack).",
                     severity="HIGH",
+                    source="Biometrics"
+                ))
+            elif liveness_passed is None and not is_manual_override and "LIVENESS_INCOMPLETE" not in seen_codes and "LIVENESS_UNVERIFIED_OVERRIDE" not in seen_codes and "BIOMETRIC_NOT_PROVIDED" not in seen_codes:
+                # Surfaced when liveness challenges were incomplete or telemetry missing
+                out_flags.append(ValidationFlag(
+                    code="LIVENESS_INCOMPLETE",
+                    title="Liveness Verification Incomplete",
+                    message="Active optical liveness verification incomplete. Required behavioral challenges were not completed.",
+                    severity="MEDIUM",
                     source="Biometrics"
                 ))
 

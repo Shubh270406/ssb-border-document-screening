@@ -9,30 +9,44 @@ os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(UPLOADS_DIR, exist_ok=True)
 
 def draw_face(img, center_x, center_y, scale=1.0, is_alternate_person=False):
-    """Draws recognizable facial structure on document canvas."""
+    """Draws recognizable facial structure on document canvas with natural luminance contrast detectable by Haar cascade."""
     cx, cy = int(center_x), int(center_y)
-    r_w, r_h = int(55 * scale), int(75 * scale)
     
     if not is_alternate_person:
         # Person A (Primary synthetic passport holder: Arjun Kumar)
-        cv2.ellipse(img, (cx, cy), (r_w, r_h), 0, 0, 360, (130, 110, 80), -1)
-        eye_ox, eye_oy = int(22 * scale), int(18 * scale)
-        cv2.circle(img, (cx - eye_ox, cy - eye_oy), int(9 * scale), (255, 255, 255), -1)
-        cv2.circle(img, (cx + eye_ox, cy - eye_oy), int(9 * scale), (255, 255, 255), -1)
-        cv2.circle(img, (cx - eye_ox, cy - eye_oy), int(4 * scale), (30, 30, 30), -1)
-        cv2.circle(img, (cx + eye_ox, cy - eye_oy), int(4 * scale), (30, 30, 30), -1)
-        cv2.ellipse(img, (cx, cy + int(24 * scale)), (int(22 * scale), int(10 * scale)), 0, 0, 180, (40, 40, 40), 2)
+        # Head (skin tone)
+        cv2.ellipse(img, (cx, cy), (int(55 * scale), int(75 * scale)), 0, 0, 360, (175, 185, 205), -1)
+        # Dark hair/forehead top
+        cv2.ellipse(img, (cx, cy - int(48 * scale)), (int(52 * scale), int(30 * scale)), 0, 180, 360, (30, 30, 30), -1)
+        # Eyebrows (dark horizontal contrast)
+        cv2.rectangle(img, (cx - int(35 * scale), cy - int(26 * scale)), (cx - int(8 * scale), cy - int(20 * scale)), (30, 30, 30), -1)
+        cv2.rectangle(img, (cx + int(8 * scale), cy - int(26 * scale)), (cx + int(35 * scale), cy - int(20 * scale)), (30, 30, 30), -1)
+        # Eyes (dark pupils/iris on eye band)
+        cv2.ellipse(img, (cx - int(22 * scale), cy - int(10 * scale)), (int(12 * scale), int(7 * scale)), 0, 0, 360, (40, 40, 40), -1)
+        cv2.ellipse(img, (cx + int(22 * scale), cy - int(10 * scale)), (int(12 * scale), int(7 * scale)), 0, 0, 360, (40, 40, 40), -1)
+        # Nose bridge (bright vertical highlight with shaded nostrils)
+        cv2.line(img, (cx, cy - int(8 * scale)), (cx, cy + int(18 * scale)), (220, 230, 240), max(1, int(3 * scale)))
+        cv2.line(img, (cx - int(5 * scale), cy + int(10 * scale)), (cx - int(5 * scale), cy + int(22 * scale)), (140, 150, 170), max(1, int(2 * scale)))
+        cv2.line(img, (cx + int(5 * scale), cy + int(10 * scale)), (cx + int(5 * scale), cy + int(22 * scale)), (140, 150, 170), max(1, int(2 * scale)))
+        # Mouth (dark horizontal line)
+        cv2.rectangle(img, (cx - int(18 * scale), cy + int(38 * scale)), (cx + int(18 * scale), cy + int(45 * scale)), (40, 40, 40), -1)
     else:
         # Person B (Alternate synthetic person: different skin tone, spectacles, mustache)
-        cv2.ellipse(img, (cx, cy), (int(65 * scale), int(68 * scale)), 0, 0, 360, (45, 65, 95), -1)
-        # Eyeglasses
-        cv2.rectangle(img, (cx - int(45 * scale), cy - int(25 * scale)), (cx - int(10 * scale), cy - int(5 * scale)), (20, 20, 20), 2)
-        cv2.rectangle(img, (cx + int(10 * scale), cy - int(25 * scale)), (cx + int(45 * scale), cy - int(5 * scale)), (20, 20, 20), 2)
-        cv2.line(img, (cx - int(10 * scale), cy - int(15 * scale)), (cx + int(10 * scale), cy - int(15 * scale)), (20, 20, 20), 2)
-        cv2.circle(img, (cx - int(27 * scale), cy - int(15 * scale)), int(4 * scale), (10, 10, 10), -1)
-        cv2.circle(img, (cx + int(27 * scale), cy - int(15 * scale)), int(4 * scale), (10, 10, 10), -1)
+        cv2.ellipse(img, (cx, cy), (int(55 * scale), int(75 * scale)), 0, 0, 360, (110, 130, 170), -1)
+        # Hair
+        cv2.ellipse(img, (cx, cy - int(48 * scale)), (int(52 * scale), int(30 * scale)), 0, 180, 360, (20, 20, 20), -1)
+        # Eyebrows
+        cv2.rectangle(img, (cx - int(35 * scale), cy - int(26 * scale)), (cx - int(8 * scale), cy - int(20 * scale)), (20, 20, 20), -1)
+        cv2.rectangle(img, (cx + int(8 * scale), cy - int(26 * scale)), (cx + int(35 * scale), cy - int(20 * scale)), (20, 20, 20), -1)
+        # Eyes
+        cv2.ellipse(img, (cx - int(22 * scale), cy - int(10 * scale)), (int(12 * scale), int(7 * scale)), 0, 0, 360, (30, 30, 30), -1)
+        cv2.ellipse(img, (cx + int(22 * scale), cy - int(10 * scale)), (int(12 * scale), int(7 * scale)), 0, 0, 360, (30, 30, 30), -1)
+        # Nose bridge
+        cv2.line(img, (cx, cy - int(8 * scale)), (cx, cy + int(18 * scale)), (180, 195, 215), max(1, int(3 * scale)))
         # Mustache
-        cv2.rectangle(img, (cx - int(30 * scale), cy + int(18 * scale)), (cx + int(30 * scale), cy + int(28 * scale)), (15, 15, 15), -1)
+        cv2.rectangle(img, (cx - int(26 * scale), cy + int(22 * scale)), (cx + int(26 * scale), cy + int(32 * scale)), (15, 15, 15), -1)
+        # Mouth
+        cv2.rectangle(img, (cx - int(18 * scale), cy + int(38 * scale)), (cx + int(18 * scale), cy + int(45 * scale)), (30, 30, 30), -1)
 
 def generate_passport(
     filename,

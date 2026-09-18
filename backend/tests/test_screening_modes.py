@@ -51,7 +51,7 @@ def test_mode_b_face_only_never_invents_document_data():
     assert data["face_verification"]["similarity_score"] is None
     assert data["face_verification"]["match_status"] == "NOT_RUN"
     assert data["face_verification"]["duplicate_identity_flag"] is False
-    assert data["face_verification"]["liveness_passed"] is True
+    assert data["face_verification"]["liveness_passed"] is None  # Fail closed when telemetry is omitted
 
     # 5. Risk Assessment: Must NOT flag FACE_MISMATCH or document tampering
     flag_codes = [f["code"] for f in data["validation_flags"]]

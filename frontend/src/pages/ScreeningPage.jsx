@@ -865,9 +865,10 @@ export default function ScreeningPage({ user }) {
 
               {/* Biometric Comparison Preview */}
               <BiometricComparison
-                docPhotoUrl={activeScreening.raw_document_url}
+                docPhotoUrl={activeScreening.face_verification?.doc_face_crop_url || activeScreening.raw_document_url}
                 livePhotoUrl={activeScreening.raw_live_photo_url}
                 similarityScore={activeScreening.face_verification?.similarity_score}
+                biometricMatchStatus={activeScreening.face_verification?.match_status}
                 livenessPassed={activeScreening.face_verification?.liveness_passed}
                 engine={activeScreening.face_verification?.engine}
                 duplicateFlag={activeScreening.face_verification?.duplicate_identity_flag}
@@ -1048,9 +1049,10 @@ export default function ScreeningPage({ user }) {
             {activeDetailTab === 'biometrics' && (
               <div className="flex flex-col gap-4">
                 <BiometricComparison
-                  docPhotoUrl={activeScreening.raw_document_url}
+                  docPhotoUrl={activeScreening.face_verification?.doc_face_crop_url || activeScreening.raw_document_url}
                   livePhotoUrl={activeScreening.raw_live_photo_url}
                   similarityScore={activeScreening.face_verification?.similarity_score}
+                  biometricMatchStatus={activeScreening.face_verification?.match_status}
                   livenessPassed={activeScreening.face_verification?.liveness_passed}
                   engine={activeScreening.face_verification?.engine}
                   duplicateFlag={activeScreening.face_verification?.duplicate_identity_flag}

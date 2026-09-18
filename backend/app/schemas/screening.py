@@ -22,8 +22,8 @@ class TamperingSignals(BaseModel):
     exif_flags: List[str] = []
 
 class FaceVerificationResult(BaseModel):
-    similarity_score: Optional[float] = 0.0
-    match_status: str = "MATCH"  # 'MATCH', 'REVIEW', 'MISMATCH', 'NOT_RUN', 'NOT_APPLICABLE'
+    similarity_score: Optional[float] = None
+    match_status: str = "MATCH"  # 'MATCH', 'REVIEW', 'MISMATCH', 'NOT_RUN', 'DOCUMENT_FACE_UNAVAILABLE', 'LIVE_FACE_NOT_DETECTED', 'NOT_APPLICABLE'
     engine: str = "OpenCV-SpatialGradient-512D (Offline Fallback)"
     liveness_passed: Optional[bool] = None
     liveness_details: str = "Liveness verified"
@@ -32,6 +32,7 @@ class FaceVerificationResult(BaseModel):
     duplicate_matched_doc: Optional[str] = None
     reference_match_flag: bool = False
     reference_match_details: Optional[Dict[str, Any]] = None
+    doc_face_crop_url: Optional[str] = None
 
 
 class RiskEvaluationResult(BaseModel):
