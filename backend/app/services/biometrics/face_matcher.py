@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 import cv2  # type: ignore
 import numpy as np
-from typing import Tuple, Optional, Dict, Any
+from typing import Tuple, Optional, Dict, Any, List
 from sqlalchemy.orm import Session
 from app.db.models import TravelerBiometric
 from app.core.config import get_face_cascade, DUPLICATE_FACE_THRESHOLD, ASSETS_DIR
