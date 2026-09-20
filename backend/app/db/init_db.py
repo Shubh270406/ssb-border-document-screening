@@ -538,10 +538,16 @@ def init_db():
             pass
 
     Base.metadata.create_all(bind=engine)
-    _migrate_existing_tables()
     db = SessionLocal()
     
     try:
+        # Fast-path for pre-seeded canonical databases (e.g. Vercel / ephemeral container startup)
+        # Bypasses expensive table reflection, query loops, and password hashing on every cold start
+        if db.query(Checkpoint.id).first() is not None and db.query(Officer.id).first() is not None:
+            return
+
+        _migrate_existing_tables()
+
         # 1. Seed Checkpoints
         existing_codes = {cp.checkpoint_code: cp for cp in db.query(Checkpoint).all()}
         cp_map = {}

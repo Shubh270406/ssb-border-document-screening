@@ -21,12 +21,17 @@ npm-debug.log*
 backend/tests/
 backend/scripts/
 backend/.pytest_cache/
+backend/static/downloads/
 backend/data/uploads/*
 !backend/data/uploads/.gitkeep
 backend/data/heatmaps/*
 !backend/data/heatmaps/.gitkeep
 backend/data/*.db-shm
 backend/data/*.db-wal
+
+# Android native source and builds (not required inside web container)
+frontend/android/
+scratch/
 
 # OS metadata
 .DS_Store
