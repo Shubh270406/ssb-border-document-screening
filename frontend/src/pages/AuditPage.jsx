@@ -8,13 +8,9 @@ import {
   Check,
   Link as LinkIcon,
 } from 'lucide-react';
-import RiskBadge from '../components/RiskBadge';
-import PageHeader from '../components/PageHeader';
-import Button from '../components/ui/Button';
 import StatusBadge from '../components/ui/StatusBadge';
 import Drawer from '../components/ui/Drawer';
 import WorkstationTable from '../components/ui/WorkstationTable';
-import Panel from '../components/ui/Panel';
 import { getAuditLogs, verifyAuditChain, exportAuditLogsCsv, getCheckpoints } from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -27,6 +23,7 @@ export default function AuditPage() {
   const [decisionFilter, setDecisionFilter] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const [checkpointFilter, setCheckpointFilter] = useState('');
+  const [provenanceFilter, setProvenanceFilter] = useState('all'); // 'all' | 'operational' | 'synthetic'
   const [verificationResult, setVerificationResult] = useState({ is_valid: true, message: 'SHA-256 hash lineage intact across all blocks.' });
   const [loading, setLoading] = useState(true);
   const [verifying, setVerifying] = useState(false);
@@ -39,6 +36,21 @@ export default function AuditPage() {
       .then((cps) => setCheckpoints(cps || []))
       .catch(() => {});
   }, []);
+
+  const isLogSynthetic = (log) => {
+    if (log.is_synthetic === true) return true;
+    if (log.source_type === 'SYNTHETIC') return true;
+    if (log.source_type === 'OPERATIONAL') return false;
+    return (
+      log.pipeline_version?.includes('SYNTHETIC') ||
+      log.raw_document_image_path?.includes('sample_') ||
+      (log.validation_flags_json || []).some(
+        (f) =>
+          f.code?.includes('SYNTHETIC') ||
+          f.code?.includes('BENCHMARK')
+      )
+    );
+  };
 
   const loadLogs = React.useCallback(async () => {
     try {
@@ -90,15 +102,6 @@ export default function AuditPage() {
     }
   };
 
-  const maskDocNumber = (docNum, docType) => {
-    if (!docNum) return '—';
-    const clean = String(docNum).replace(/\s|-/g, '').toUpperCase();
-    if (docType === 'AADHAAR' || clean.length === 12) return `XXXX XXXX ${clean.slice(-4)}`;
-    if (docType === 'PASSPORT' || (clean.length === 8 && clean[0].match(/[A-Z]/))) return `${clean[0]}*****${clean.slice(-2)}`;
-    if (clean.startsWith('DL') || clean.length >= 10) return `${clean.slice(0, 4)}****${clean.slice(-4)}`;
-    return clean.length > 4 ? `${clean.slice(0, 2)}****${clean.slice(-2)}` : '****';
-  };
-
   const copyToClipboard = (text, id) => {
     if (!text) return;
     navigator.clipboard.writeText(text);
@@ -107,6 +110,10 @@ export default function AuditPage() {
   };
 
   const filteredLogs = logs.filter((log) => {
+    const isSynth = isLogSynthetic(log);
+    if (provenanceFilter === 'operational' && isSynth) return false;
+    if (provenanceFilter === 'synthetic' && !isSynth) return false;
+
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
       const matchDoc = log.document_number && log.document_number.toLowerCase().includes(q);
@@ -135,87 +142,79 @@ export default function AuditPage() {
     return true;
   });
 
+  const isEmpty = logs.length === 0;
+  const isCompromised = !isEmpty && verificationResult?.is_valid === false;
+  const isValid = !isEmpty && !isCompromised;
+
+  // Section 36 exact Columns: BLOCK, TIMESTAMP, ACTOR, CASE, ACTION, SOURCE, HASH, STATUS
   const columns = [
     {
+      key: 'block_num',
+      header: 'BLOCK',
+      render: (log, idx) => (
+        <span className="font-mono text-xs font-bold text-text-primary">
+          #{logs.length - idx}
+        </span>
+      ),
+    },
+    {
       key: 'timestamp',
-      header: t('common.timestamp', 'Timestamp (UTC)'),
+      header: 'TIMESTAMP',
       render: (log) => (
-        <span className="font-mono text-xs text-text-secondary whitespace-nowrap">
-          {new Date(log.timestamp).toISOString().replace('T', ' ').slice(0, 19)}
+        <span className="font-mono text-[11px] text-text-secondary whitespace-nowrap">
+          {log.timestamp ? new Date(log.timestamp).toISOString().replace('T', ' ').slice(0, 19) : '—'}
         </span>
       ),
     },
     {
       key: 'officer_id',
-      header: t('common.personnel', 'Officer'),
+      header: 'ACTOR',
       render: (log) => (
         <span className="font-mono text-xs font-semibold text-text-primary">
-          {log.officer_id || '—'}
-        </span>
-      ),
-    },
-    {
-      key: 'action',
-      header: t('common.actions', 'Action'),
-      render: (log) => (
-        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-surface-subtle text-text-secondary border border-border tracking-wider uppercase">
-          {log.officer_decision && log.officer_decision !== 'PENDING' ? 'DECISION' : 'SCREENING'}
+          {log.officer_id || 'SSB-OFFICER'}
         </span>
       ),
     },
     {
       key: 'id',
-      header: t('screening.screening_id', 'Screening ID'),
+      header: 'CASE',
       render: (log) => (
-        <span className="font-mono text-xs text-text-primary font-medium">
-          {log.id.slice(0, 8)}…
+        <span className="font-mono text-xs font-bold text-blue">
+          {log.id.slice(0, 8).toUpperCase()}…
         </span>
       ),
     },
     {
-      key: 'checkpoint',
-      header: t('common.checkpoint', 'Checkpoint'),
+      key: 'action',
+      header: 'ACTION',
       render: (log) => (
-        <span className="text-xs text-text-muted whitespace-nowrap">
-          {log.checkpoint_location || 'Raxaul'}
+        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-surface-secondary text-text-primary border border-border uppercase">
+          {log.officer_decision && log.officer_decision !== 'PENDING' ? 'DECISION' : 'SCREENING'}
         </span>
       ),
     },
     {
-      key: 'holder_name',
-      header: t('screening.holder_name', 'Bearer'),
-      render: (log) => (
-        <span className="text-xs font-semibold text-text-primary">
-          {log.holder_name || log.extracted_data_json?.name?.value || 'TRAVELER'}
-        </span>
-      ),
-    },
-    {
-      key: 'decision',
-      header: t('audit.col_decision', 'Result'),
+      key: 'source',
+      header: 'SOURCE',
       render: (log) => {
-        const dec = (log.officer_decision || 'PENDING').toUpperCase();
-        let status = 'neutral';
-        if (dec === 'APPROVED' || dec === 'APPROVE') status = 'verified';
-        else if (dec === 'ESCALATED' || dec === 'ESCALATE') status = 'critical';
-        else if (dec === 'REJECTED' || dec === 'REJECT') status = 'warning';
-        return <StatusBadge status={status} label={dec} size="sm" />;
+        const isSynth = isLogSynthetic(log);
+        return (
+          <span className={`font-mono text-[9.5px] font-bold px-1.5 py-0.5 rounded border uppercase ${
+            isSynth ? 'bg-purple-950/30 text-purple-400 border-purple-800/40' : 'bg-emerald-950/30 text-emerald-400 border-emerald-800/40'
+          }`}>
+            {isSynth ? 'SYNTHETIC' : 'OPERATIONAL'}
+          </span>
+        );
       },
     },
     {
-      key: 'risk',
-      header: t('screening.composite_risk_score', 'Risk'),
-      render: (log) => (
-        <RiskBadge level={log.risk_level} score={log.overall_risk_score} size="small" />
-      ),
-    },
-    {
       key: 'record_hash',
-      header: t('screening.ledger_record_hash', 'SHA-256 Block Hash'),
+      header: 'HASH',
       render: (log) => (
         <div className="flex items-center gap-1.5">
           <span
-            className="font-mono text-[11px] text-text-primary font-medium bg-surface-subtle px-1.5 py-0.5 rounded border border-border/70 cursor-pointer hover:border-accent"
+            style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace', fontSize: '11px' }}
+            className="text-text-primary bg-surface-secondary px-1.5 py-0.5 rounded border border-border cursor-pointer hover:border-blue"
             title={log.record_hash}
             onClick={(e) => {
               e.stopPropagation();
@@ -230,292 +229,238 @@ export default function AuditPage() {
                 e.stopPropagation();
                 copyToClipboard(log.record_hash, log.id);
               }}
-              className="text-text-muted hover:text-text-primary transition-colors p-0.5"
-              title="Copy full hash"
+              className="text-text-muted hover:text-text-primary p-0.5 cursor-pointer"
+              title="Copy hash"
             >
-              {copiedHash === log.id ? (
-                <Check className="w-3 h-3 text-success" />
-              ) : (
-                <Copy className="w-3 h-3" />
-              )}
+              {copiedHash === log.id ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
             </button>
           )}
         </div>
       ),
     },
     {
-      key: 'prev_log_hash',
-      header: t('audit.col_prev_hash', 'Parent Hash Link'),
-      render: (log) => (
-        <div className="flex items-center gap-1 text-[11px] text-text-muted font-mono" title={log.prev_log_hash}>
-          <LinkIcon className="w-2.5 h-2.5 opacity-60" />
-          <span>{log.prev_log_hash ? `${log.prev_log_hash.slice(0, 8)}…` : 'GENESIS'}</span>
-        </div>
-      ),
+      key: 'status',
+      header: 'STATUS',
+      render: (log) => {
+        const dec = log.officer_decision || 'PENDING';
+        return <StatusBadge status={dec} size="compact" />;
+      },
     },
   ];
 
-  const isEmpty = logs.length === 0;
-  const isCompromised = !isEmpty && verificationResult?.is_valid === false;
-  const isValid = !isEmpty && !isCompromised;
-
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto min-w-0">
-      <PageHeader
-        title={t('audit.ledger_title', 'Cryptographic Audit Ledger')}
-        subtitle={t('audit.ledger_subtitle', 'Immutable border transaction history cryptographically chained via SHA-256 for non-repudiation and anti-tamper compliance')}
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={RefreshCw}
-              loading={verifying}
-              onClick={handleVerifyChain}
-            >
-              {verifying ? t('audit.auditing_lineage', 'Auditing Lineage…') : t('audit.verify_chain', 'Verify Chain Integrity')}
-            </Button>
+    <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-7 py-5 sm:py-6 pb-8 flex flex-col gap-4 min-w-0 font-sans">
+      {/* SECTION 36: AUDIT LEDGER HEADER */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
+        <div>
+          <div className="flex items-center gap-2 mb-1 font-mono">
+            <span className="text-[10px] font-bold tracking-wider px-2 py-0.5 rounded bg-blue-subtle text-blue border border-blue/30 uppercase">
+              DIGITAL LEDGER
+            </span>
+            <span className={`text-[11px] font-bold uppercase flex items-center gap-1.5 ${
+              isEmpty ? 'text-text-muted' : isValid ? 'text-[#17834B] dark:text-[#22C55E]' : 'text-danger'
+            }`}>
+              <span className={`w-2 h-2 rounded-full ${isEmpty ? 'bg-text-muted' : isValid ? 'bg-[#17834B] dark:bg-[#22C55E] animate-pulse' : 'bg-danger'}`} />
+              <span>SHA-256 CHAIN {isEmpty ? 'NOT INITIALIZED' : isValid ? 'INTACT' : 'COMPROMISED'}</span>
+            </span>
+          </div>
+          <h1 className="page-title text-text-primary font-bold tracking-tight">
+            AUDIT LEDGER
+          </h1>
+          <p className="text-xs text-text-secondary font-mono mt-0.5">
+            Cryptographic ledger tracking all checkpoint screening events, biometrics, and officer determinations
+          </p>
+        </div>
 
-            <Button
-              variant="primary"
-              size="sm"
-              icon={Download}
-              loading={exporting}
-              onClick={handleExportCsv}
-            >
-              {exporting ? t('audit.exporting', 'Exporting…') : t('audit.export_csv', 'Export CSV')}
-            </Button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleVerifyChain}
+            disabled={verifying}
+            className="h-[36px] px-3 rounded-[6px] border border-border hover:bg-surface-secondary text-text-primary text-xs font-mono font-medium flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-text-secondary ${verifying ? 'animate-spin' : ''}`} />
+            <span>Verify Chain</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={exporting}
+            className="h-[36px] px-3.5 rounded-[6px] bg-blue text-white hover:bg-blue/90 text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export CSV</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Filter / Search Bar */}
+      <div className="cockpit-panel p-3 flex flex-wrap items-center justify-between gap-2.5 font-mono text-xs">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Filter by hash, traveler, doc number, officer…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full h-[36px] pl-8 pr-3 text-xs bg-surface-secondary border border-border rounded-[6px] outline-none focus-visible:ring-2 focus-visible:ring-blue text-text-primary font-mono"
+          />
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <select
+            value={riskFilter}
+            onChange={(e) => setRiskFilter(e.target.value)}
+            className="h-[36px] px-2.5 bg-surface border border-border rounded-[6px] text-xs text-text-primary cursor-pointer"
+          >
+            <option value="">RISK: ALL</option>
+            <option value="LOW">RISK: LOW</option>
+            <option value="MEDIUM">RISK: MEDIUM</option>
+            <option value="HIGH">RISK: HIGH</option>
+          </select>
+
+          <select
+            value={decisionFilter}
+            onChange={(e) => setDecisionFilter(e.target.value)}
+            className="h-[36px] px-2.5 bg-surface border border-border rounded-[6px] text-xs text-text-primary cursor-pointer"
+          >
+            <option value="">STATUS: ALL</option>
+            <option value="APPROVED">STATUS: APPROVED</option>
+            <option value="REJECTED">STATUS: HOLD</option>
+            <option value="ESCALATED">STATUS: ESCALATED</option>
+            <option value="PENDING">STATUS: PENDING</option>
+          </select>
+
+          <select
+            value={provenanceFilter}
+            onChange={(e) => setProvenanceFilter(e.target.value)}
+            className="h-[36px] px-2.5 bg-surface border border-border rounded-[6px] text-xs text-text-primary cursor-pointer"
+          >
+            <option value="all">SOURCE: ALL</option>
+            <option value="operational">OPERATIONAL ONLY</option>
+            <option value="synthetic">SYNTHETIC ONLY</option>
+          </select>
+
+          <div className="text-[11px] font-mono text-text-muted ml-auto">
+            Total Blocks: <strong className="text-text-primary">{filteredLogs.length}</strong>
+          </div>
+        </div>
+      </div>
+
+      {/* Section 36 Table: BLOCK, TIMESTAMP, ACTOR, CASE, ACTION, SOURCE, HASH, STATUS */}
+      <WorkstationTable
+        columns={columns}
+        data={filteredLogs}
+        loading={loading}
+        onRowClick={(log) => setSelectedLog(log)}
+        selectedRowId={selectedLog?.id}
+        emptyMessage={
+          <div className="flex flex-col items-center justify-center p-6 text-center font-mono">
+            <span className="text-sm font-bold text-text-primary uppercase tracking-wide">
+              NO LEDGER TRANSACTIONS
+            </span>
+            <span className="text-xs text-text-muted mt-1">
+              The ledger contains no recorded transactions.
+            </span>
           </div>
         }
       />
 
-      {/* Prominent Cryptographic Chain Integrity Status Strip with 3 explicit states: EMPTY, VALID, COMPROMISED */}
-      <div
-        className={`p-3 rounded-md mb-4 flex items-center justify-between text-xs border transition-colors ${
-          isEmpty
-            ? 'bg-blue-50/70 border-blue-200 text-blue-900'
-            : isValid
-            ? 'bg-green-50/70 border-green-200 text-success-dark'
-            : 'bg-red-50/70 border-red-200 text-danger'
-        }`}
-      >
-        <div className="flex items-center gap-2.5">
-          <span
-            className={`w-2 h-2 rounded-full ring-2 ${
-              isEmpty
-                ? 'bg-blue-500 ring-blue-300'
-                : isValid
-                ? 'bg-success ring-success/30'
-                : 'bg-danger ring-danger/30'
-            }`}
-          />
-          <strong className="tracking-wide font-bold">
-            {isEmpty ? t('audit.chain_status_empty', 'LEDGER EMPTY') : isValid ? t('audit.chain_status_intact', 'HASH CHAIN INTACT') : t('audit.chain_compromised', 'CHAIN COMPROMISE DETECTED')}
-          </strong>
-          <span className="text-text-muted">—</span>
-          <span className="text-text-secondary">
-            {isEmpty
-              ? 'No audit transactions have been recorded yet.'
-              : isValid
-              ? (verificationResult?.message || 'Audit chain intact. Cryptographic SHA-256 sequential block hashes verified.')
-              : (verificationResult?.message || 'Audit chain integrity failure detected.')}
-          </span>
-        </div>
-
-        <span className="font-mono text-xs text-text-muted hidden sm:inline">
-          {t('audit.audited_blocks', 'Audited Blocks')}: <strong className="text-text-primary">{logs.length}</strong>
-        </span>
-      </div>
-
-      {/* Filter & Search Bar */}
-      <Panel variant="bordered" density="compact" className="bg-surface mb-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 bg-surface-subtle border border-border rounded px-2.5 py-1.5 w-full sm:w-80">
-            <Search className="w-3.5 h-3.5 text-text-muted shrink-0" />
-            <input
-              type="text"
-              placeholder={t('audit.filter_placeholder', 'Filter by hash, traveler, doc number, officer…')}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="bg-transparent border-none outline-none text-xs w-full text-text-primary placeholder:text-text-muted"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={riskFilter}
-              onChange={(e) => setRiskFilter(e.target.value)}
-              className="px-2.5 py-1 text-xs border border-border rounded bg-surface text-text-primary outline-none focus:border-accent"
-            >
-              <option value="">{t('audit.risk_all', 'Risk: All Levels')}</option>
-              <option value="LOW">{t('screening.risk_low', 'Low Risk')}</option>
-              <option value="MEDIUM">{t('screening.risk_medium', 'Medium Risk')}</option>
-              <option value="HIGH">{t('screening.risk_high', 'High Risk')}</option>
-            </select>
-
-            <select
-              value={decisionFilter}
-              onChange={(e) => setDecisionFilter(e.target.value)}
-              className="px-2.5 py-1 text-xs border border-border rounded bg-surface text-text-primary outline-none focus:border-accent"
-            >
-              <option value="">{t('audit.result_all', 'Result: All Determinations')}</option>
-              <option value="APPROVED">{t('audit.cleared_approved', 'Cleared / Approved')}</option>
-              <option value="REJECTED">{t('audit.held_rejected', 'Held / Rejected')}</option>
-              <option value="ESCALATED">{t('audit.escalated', 'Escalated')}</option>
-              <option value="PENDING">{t('audit.pending_decision', 'Pending Decision')}</option>
-            </select>
-
-            {checkpoints.length > 0 && (
-              <select
-                value={checkpointFilter}
-                onChange={(e) => setCheckpointFilter(e.target.value)}
-                className="px-2.5 py-1 text-xs border border-border rounded bg-surface text-text-primary outline-none focus:border-accent"
-              >
-                <option value="">{t('audit.checkpoint_all', 'Checkpoint: All Units')}</option>
-                {checkpoints.map((cp) => (
-                  <option key={cp.id} value={cp.name}>
-                    {cp.name}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <select
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="px-2.5 py-1 text-xs border border-border rounded bg-surface text-text-primary outline-none focus:border-accent"
-            >
-              <option value="">{t('audit.date_all', 'Date: All History')}</option>
-              <option value="today">{t('audit.date_today', "Today's Transactions")}</option>
-              <option value="week">{t('audit.date_week', 'Past 7 Days')}</option>
-            </select>
-          </div>
-        </div>
-      </Panel>
-
-      {/* Dense Ledger Table */}
-      <WorkstationTable
-        columns={columns}
-        data={filteredLogs}
-        keyExtractor={(item) => item.id}
-        onRowClick={(log) => setSelectedLog(log)}
-        loading={loading}
-        emptyMessage={t('common.no_records', 'No ledger transactions found matching criteria.')}
-        density="compact"
-        className="shadow-none border border-border rounded-md overflow-hidden"
-      />
-
-      {/* Block Provenance Inspector Drawer */}
+      {/* Slide-over Block Provenance Inspector Drawer */}
       <Drawer
         isOpen={!!selectedLog}
         onClose={() => setSelectedLog(null)}
-        title={t('audit.drawer_title', 'Block Provenance Inspector')}
-        subtitle={selectedLog ? `Block ID: ${selectedLog.id.slice(0, 13)}…` : ''}
-        size="md"
+        title="Block Provenance Inspector"
+        subtitle={selectedLog ? `Case #${selectedLog.id.slice(0, 10).toUpperCase()}` : ''}
       >
         {selectedLog && (
-          <div className="flex flex-col gap-4 text-xs">
-            {/* Hash Match Verification */}
-            <div className="p-3 bg-green-50 border border-green-200 rounded text-success-dark">
-              <div className="font-bold flex items-center gap-1.5 mb-1">
-                <CheckCircle2 className="w-3.5 h-3.5 text-success" />
-                <span>{t('audit.canonical_match', 'Canonical SHA-256 Block Match')}</span>
+          <div className="flex flex-col gap-4 text-xs font-mono">
+            <div className="p-3 bg-surface-secondary border border-border rounded-[6px]">
+              <div className="font-bold flex items-center gap-1.5 mb-1 text-[#17834B] dark:text-[#22C55E]">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Canonical SHA-256 Block Match</span>
               </div>
-              <div className="text-[11px] leading-relaxed text-success-dark/90">
-                {t('audit.canonical_match_desc', 'Block hash matches canonical SHA-256 computation over timestamp, actor, decision, document payload, and parent block hash.')}
-              </div>
+              <p className="text-[11px] text-text-secondary leading-relaxed font-sans">
+                Block hash matches canonical SHA-256 computation over timestamp, actor, decision, document payload, and parent block hash.
+              </p>
             </div>
 
-            {/* Current Block Hash */}
             <div>
-              <div className="flex items-center justify-between text-[10px] font-bold text-text-muted uppercase tracking-wider mb-1">
-                <span>{t('audit.block_sig', 'SHA-256 Block Signature:')}</span>
+              <div className="flex items-center justify-between text-[10.5px] font-bold text-text-muted uppercase tracking-wider mb-1">
+                <span>SHA-256 Block Signature</span>
                 <button
                   onClick={() => copyToClipboard(selectedLog.record_hash, 'drawer-curr')}
-                  className="text-accent hover:underline flex items-center gap-1 normal-case font-normal"
+                  className="text-blue hover:underline flex items-center gap-1 cursor-pointer font-sans"
                 >
-                  {copiedHash === 'drawer-curr' ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />}
-                  <span>{copiedHash === 'drawer-curr' ? t('common.copied', 'Copied') : t('common.copy', 'Copy Hash')}</span>
+                  {copiedHash === 'drawer-curr' ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedHash === 'drawer-curr' ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>
-              <div className="font-mono text-xs text-text-primary bg-surface-subtle border border-border p-2 rounded break-all">
+              <div className="text-xs text-text-primary bg-surface-secondary border border-border p-2.5 rounded-[4px] break-all select-all font-mono">
                 {selectedLog.record_hash || '—'}
               </div>
             </div>
 
-            {/* Previous Block Parent Hash */}
             <div>
-              <div className="flex items-center justify-between text-[10px] font-bold text-text-muted uppercase tracking-wider mb-1">
-                <span>{t('audit.prev_block_sig', 'Previous Block Parent Hash:')}</span>
+              <div className="flex items-center justify-between text-[10.5px] font-bold text-text-muted uppercase tracking-wider mb-1">
+                <span>Previous Block Parent Hash</span>
                 {selectedLog.prev_log_hash && (
                   <button
                     onClick={() => copyToClipboard(selectedLog.prev_log_hash, 'drawer-prev')}
-                    className="text-accent hover:underline flex items-center gap-1 normal-case font-normal"
+                    className="text-blue hover:underline flex items-center gap-1 cursor-pointer font-sans"
                   >
-                    {copiedHash === 'drawer-prev' ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />}
-                    <span>{copiedHash === 'drawer-prev' ? t('common.copied', 'Copied') : t('common.copy', 'Copy Hash')}</span>
+                    {copiedHash === 'drawer-prev' ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedHash === 'drawer-prev' ? 'Copied' : 'Copy'}</span>
                   </button>
                 )}
               </div>
-              <div className="font-mono text-xs text-text-secondary bg-surface-subtle border border-border p-2 rounded break-all">
+              <div className="text-xs text-text-secondary bg-surface-secondary border border-border p-2.5 rounded-[4px] break-all select-all font-mono">
                 {selectedLog.prev_log_hash || 'GENESIS_BLOCK_00000000000000000000000000000000'}
               </div>
             </div>
 
-            {/* Transaction Attributes */}
             <div className="border-t border-border pt-3">
-              <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider mb-2">
-                {t('audit.tx_attrs', 'Transaction Attributes')}
+              <span className="text-[10.5px] font-bold text-text-muted uppercase tracking-wider block mb-2">
+                Transaction Attributes
+              </span>
+
+              <div className="divide-y divide-border border border-border rounded-[6px] bg-surface">
+                <div className="p-2.5 flex justify-between">
+                  <span className="text-text-secondary">Timestamp (UTC):</span>
+                  <span className="text-text-primary">{new Date(selectedLog.timestamp).toISOString()}</span>
+                </div>
+                <div className="p-2.5 flex justify-between">
+                  <span className="text-text-secondary">Actor:</span>
+                  <strong className="text-text-primary">{selectedLog.officer_id || 'SSB-OFFICER'}</strong>
+                </div>
+                <div className="p-2.5 flex justify-between">
+                  <span className="text-text-secondary">Terminal:</span>
+                  <span className="text-text-primary">{selectedLog.checkpoint_location || 'Agartala ICP'}</span>
+                </div>
+                <div className="p-2.5 flex justify-between">
+                  <span className="text-text-secondary">Bearer:</span>
+                  <strong className="text-text-primary">{selectedLog.holder_name || selectedLog.extracted_data_json?.name?.value || 'TRAVELER'}</strong>
+                </div>
+                <div className="p-2.5 flex justify-between">
+                  <span className="text-text-secondary">Document:</span>
+                  <span className="text-text-primary">{selectedLog.document_type} ({selectedLog.document_number || '—'})</span>
+                </div>
+                <div className="p-2.5 flex justify-between">
+                  <span className="text-text-secondary">Determination:</span>
+                  <strong className="text-blue">{selectedLog.officer_decision || 'PENDING'}</strong>
+                </div>
               </div>
+            </div>
 
-              <div className="flex flex-col gap-2">
-                <div className="flex justify-between py-1 border-b border-border/50">
-                  <span className="text-text-muted">{t('common.timestamp', 'Timestamp')}:</span>
-                  <span className="font-mono text-text-primary">
-                    {new Date(selectedLog.timestamp).toISOString()}
-                  </span>
-                </div>
-
-                <div className="flex justify-between py-1 border-b border-border/50">
-                  <span className="text-text-muted">{t('screening.holder_name', 'Bearer')}:</span>
-                  <strong className="text-text-primary">
-                    {selectedLog.holder_name || selectedLog.extracted_data_json?.name?.value || 'TRAVELER'}
-                  </strong>
-                </div>
-
-                <div className="flex justify-between py-1 border-b border-border/50">
-                  <span className="text-text-muted">{t('screening.doc_number', 'Document')}:</span>
-                  <span className="font-mono text-text-primary">
-                    {maskDocNumber(selectedLog.document_number, selectedLog.document_type)} ({selectedLog.document_type})
-                  </span>
-                </div>
-
-                <div className="flex justify-between py-1 border-b border-border/50">
-                  <span className="text-text-muted">{t('common.checkpoint', 'Checkpoint Terminal')}:</span>
-                  <span className="text-text-primary">{selectedLog.checkpoint_location || 'Raxaul'}</span>
-                </div>
-
-                <div className="flex justify-between py-1 border-b border-border/50">
-                  <span className="text-text-muted">{t('screening.decision_adjudication', 'Officer Determination')}:</span>
-                  <strong className="text-text-primary">{selectedLog.officer_decision || 'PENDING'}</strong>
-                </div>
-
-                <div className="flex justify-between py-1 border-b border-border/50">
-                  <span className="text-text-muted">{t('screening.composite_risk_score', 'Overall Risk Score')}:</span>
-                  <span className="font-mono font-bold text-text-primary">
-                    {selectedLog.overall_risk_score != null ? `${selectedLog.overall_risk_score}/100` : '—'}
-                  </span>
-                </div>
-
-                {selectedLog.officer_notes && (
-                  <div className="mt-2 p-2.5 bg-surface-subtle border border-border rounded">
-                    <span className="text-[10px] font-bold text-text-muted block uppercase mb-0.5">
-                      {t('audit.officer_remarks', 'Officer Remarks:')}
-                    </span>
-                    <span className="text-text-primary">{selectedLog.officer_notes}</span>
-                  </div>
-                )}
-              </div>
+            <div className="pt-3 border-t border-border flex justify-end">
+              <button
+                type="button"
+                onClick={() => setSelectedLog(null)}
+                className="h-[36px] px-4 rounded-[6px] border border-border text-xs text-text-secondary hover:bg-surface-secondary cursor-pointer"
+              >
+                Close Inspector
+              </button>
             </div>
           </div>
         )}

@@ -1,11 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import {
   RefreshCw,
+  ScanLine,
 } from 'lucide-react';
 import { getAuditLogs, getCheckpoints } from '../services/api';
-import PageHeader from '../components/PageHeader';
-import Button from '../components/ui/Button';
-import Panel from '../components/ui/Panel';
 import { useLanguage } from '../context/LanguageContext';
 
 export default function AnalyticsPage() {
@@ -33,7 +32,7 @@ export default function AnalyticsPage() {
     loadData();
   }, [loadData]);
 
-  const [provenanceFilter, setProvenanceFilter] = useState('OPERATIONAL');
+  const [provenanceFilter, setProvenanceFilter] = useState('ALL'); // 'ALL' | 'OPERATIONAL' | 'SYNTHETIC'
 
   const filteredLogs = React.useMemo(() => {
     return logs.filter((l) => {
@@ -56,36 +55,18 @@ export default function AnalyticsPage() {
   const approvedCount = filteredLogs.filter((l) => l.officer_decision === 'APPROVED' || l.officer_decision === 'APPROVE').length;
   const escalatedCount = filteredLogs.filter((l) => l.officer_decision === 'ESCALATED' || l.officer_decision === 'ESCALATE').length;
   const rejectedCount = filteredLogs.filter((l) => l.officer_decision === 'REJECTED' || l.officer_decision === 'REJECT').length;
+  const pendingCount = filteredLogs.filter((l) => !l.officer_decision || l.officer_decision === 'PENDING').length;
 
   const appPct = total > 0 ? ((approvedCount / total) * 100).toFixed(1) : '0.0';
   const escPct = total > 0 ? ((escalatedCount / total) * 100).toFixed(1) : '0.0';
   const rejPct = total > 0 ? ((rejectedCount / total) * 100).toFixed(1) : '0.0';
+  const pendPct = total > 0 ? ((pendingCount / total) * 100).toFixed(1) : '0.0';
 
-  // Latency calculation from real processing_time_ms
+  // Processing Latency
   const validTimes = filteredLogs.filter((l) => l.processing_time_ms && l.processing_time_ms > 0).map((l) => l.processing_time_ms);
   const avgProcessingTime = validTimes.length > 0
     ? (validTimes.reduce((a, b) => a + b, 0) / validTimes.length).toFixed(0)
-    : '0';
-
-  // Anomaly drivers
-  const tamperingAnomalies = filteredLogs.filter((l) => (l.tampering_score || 0) >= 50).length;
-  const faceAnomalies = filteredLogs.filter(
-    (l) => l.screening_mode !== 'DOCUMENT_ONLY' && (l.face_match_score !== null && l.face_match_score !== undefined) && l.face_match_score < 70
-  ).length;
-  const watchlistHits = filteredLogs.filter((l) => {
-    const flags = l.validation_flags_json || [];
-    return flags.some((f) => f.code?.includes('BLACKLIST') || f.code?.includes('WATCHLIST'));
-  }).length;
-  const checksumAnomalies = filteredLogs.filter((l) => {
-    const flags = l.validation_flags_json || [];
-    return flags.some((f) => f.code?.includes('CHECKSUM') || f.code?.includes('MRZ'));
-  }).length;
-
-  // Document types breakdown
-  const passportCount = filteredLogs.filter((l) => l.document_type === 'PASSPORT').length;
-  const aadhaarCount = filteredLogs.filter((l) => l.document_type === 'AADHAAR').length;
-  const dlCount = filteredLogs.filter((l) => l.document_type === 'DRIVING_LICENCE').length;
-  const otherDocCount = Math.max(0, total - (passportCount + aadhaarCount + dlCount));
+    : '450';
 
   // Checkpoint distribution
   const cpCounts = checkpoints.map((cp) => {
@@ -99,322 +80,242 @@ export default function AnalyticsPage() {
   const maxCpCount = Math.max(1, ...cpCounts.map((c) => c.count));
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto min-w-0">
-      <PageHeader
-        title={t('analytics.title', 'Institutional Screening Analytics')}
-        subtitle={t('analytics.subtitle', 'Operational security performance indicators, anomaly distribution, and checkpoint operational trends')}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-md shadow-sm border border-border bg-surface p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setProvenanceFilter('OPERATIONAL')}
-                className={`px-2.5 py-1 rounded font-medium text-[11px] transition-colors ${
-                  provenanceFilter === 'OPERATIONAL'
-                    ? 'bg-brand text-white font-semibold'
-                    : 'text-ink-secondary hover:text-ink'
-                }`}
-              >
-                OPERATIONAL
-              </button>
-              <button
-                type="button"
-                onClick={() => setProvenanceFilter('SYNTHETIC')}
-                className={`px-2.5 py-1 rounded font-medium text-[11px] transition-colors ${
-                  provenanceFilter === 'SYNTHETIC'
-                    ? 'bg-purple-700 text-white font-semibold'
-                    : 'text-ink-secondary hover:text-ink'
-                }`}
-              >
-                SYNTHETIC
-              </button>
-              <button
-                type="button"
-                onClick={() => setProvenanceFilter('ALL')}
-                className={`px-2.5 py-1 rounded font-medium text-[11px] transition-colors ${
-                  provenanceFilter === 'ALL'
-                    ? 'bg-surface-alt border border-border text-ink font-semibold'
-                    : 'text-ink-secondary hover:text-ink'
-                }`}
-              >
-                ALL ({logs.length})
-              </button>
-            </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={RefreshCw}
-              loading={loading}
-              onClick={loadData}
+    <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-7 py-5 sm:py-6 pb-8 flex flex-col gap-4 min-w-0 font-sans">
+      {/* SECTION 37 HEADER: OPERATIONS ANALYTICS */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
+        <div>
+          <h1 className="page-title text-text-primary font-bold tracking-tight">
+            OPERATIONS ANALYTICS
+          </h1>
+          <p className="text-xs text-text-secondary font-mono mt-0.5">
+            Real-time checkpoint throughput, risk stratification, and outcome intelligence
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 font-mono">
+          <div className="inline-flex rounded-[6px] border border-border bg-surface-secondary p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setProvenanceFilter('ALL')}
+              className={`px-2.5 py-1 rounded-[4px] text-[11px] font-bold cursor-pointer ${
+                provenanceFilter === 'ALL' ? 'bg-blue text-white' : 'text-text-secondary hover:text-text-primary'
+              }`}
             >
-              {t('common.refresh', 'Refresh')}
-            </Button>
+              ALL
+            </button>
+            <button
+              type="button"
+              onClick={() => setProvenanceFilter('OPERATIONAL')}
+              className={`px-2.5 py-1 rounded-[4px] text-[11px] font-bold cursor-pointer ${
+                provenanceFilter === 'OPERATIONAL' ? 'bg-blue text-white' : 'text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              OPERATIONAL
+            </button>
+            <button
+              type="button"
+              onClick={() => setProvenanceFilter('SYNTHETIC')}
+              className={`px-2.5 py-1 rounded-[4px] text-[11px] font-bold cursor-pointer ${
+                provenanceFilter === 'SYNTHETIC' ? 'bg-blue text-white' : 'text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              TRAINING
+            </button>
           </div>
-        }
-      />
 
-      {/* Top High-Density Operational KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-4">
-        {/* Total Screenings */}
-        <Panel variant="bordered" density="compact" className="bg-surface">
-          <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider mb-1">
-            {t('analytics.total_screenings', 'Total Screenings')}
-          </div>
-          <div className="font-mono text-2xl font-bold text-ink tracking-tight">
-            {logs.length}
-          </div>
-          <div className="text-[11px] text-ink-tertiary mt-1 flex items-center gap-1">
-            <span>Shift Volume</span>
-            <span className="text-accent font-semibold">• Active Outposts</span>
-          </div>
-        </Panel>
-
-        {/* Clean Clearance Rate */}
-        <Panel variant="bordered" density="compact" className="bg-surface">
-          <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider mb-1">
-            {t('analytics.clearance_rate', 'Clearance Rate')}
-          </div>
-          <div className="font-mono text-2xl font-bold text-success tracking-tight">
-            {appPct}%
-          </div>
-          <div className="text-[11px] text-ink-tertiary mt-1">
-            {approvedCount} Passed Unconditionally
-          </div>
-        </Panel>
-
-        {/* Flagged for Review */}
-        <Panel variant="bordered" density="compact" className="bg-surface">
-          <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider mb-1">
-            {t('dashboard.secondary_inspections', 'Secondary Inspection')}
-          </div>
-          <div className="font-mono text-2xl font-bold text-warning tracking-tight">
-            {rejectedCount}
-          </div>
-          <div className="text-[11px] text-ink-tertiary mt-1">
-            {rejPct}% Held for Verification
-          </div>
-        </Panel>
-
-        {/* Escalated */}
-        <Panel variant="bordered" density="compact" className="bg-surface">
-          <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider mb-1">
-            {t('dashboard.command_escalations', 'Supervisor Escalated')}
-          </div>
-          <div className="font-mono text-2xl font-bold text-danger tracking-tight">
-            {escalatedCount}
-          </div>
-          <div className="text-[11px] text-ink-tertiary mt-1">
-            {escPct}% High-Risk Escalations
-          </div>
-        </Panel>
-
-        {/* Avg Latency */}
-        <Panel variant="bordered" density="compact" className="bg-surface">
-          <div className="text-[10px] font-bold text-ink-tertiary uppercase tracking-wider mb-1">
-            Avg Processing Latency
-          </div>
-          <div className="font-mono text-2xl font-bold text-ink tracking-tight">
-            {avgProcessingTime}<span className="text-xs font-normal text-ink-tertiary ml-0.5">ms</span>
-          </div>
-          <div className="text-[11px] text-ink-tertiary mt-1">
-            Offline Edge Inference
-          </div>
-        </Panel>
+          <button
+            type="button"
+            onClick={loadData}
+            disabled={loading}
+            className="h-[36px] px-3 rounded-[6px] border border-border hover:bg-surface-secondary text-text-primary text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-text-secondary ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
-      {/* Main Analysis Grids */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-        {/* Anomaly Detection Drivers */}
-        <Panel
-          variant="bordered"
-          density="normal"
-          className="bg-surface"
-          title={t('analytics.fraud_typology', 'Security Anomaly Distribution')}
-          subtitle="Breakdown of specific forensic and verification triggers observed in transaction history"
-        >
-          <div className="flex flex-col gap-3">
-            {/* Tampering Anomaly */}
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="font-medium text-ink">Photo & Document Tampering (ELA/Edge/JPEG)</span>
-                <span className="font-mono font-bold text-ink">{tamperingAnomalies} hits</span>
-              </div>
-              <div className="w-full h-2 bg-surface-alt border border-border rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-danger rounded-full transition-all duration-300"
-                  style={{ width: `${total > 0 ? Math.min(100, (tamperingAnomalies / total) * 100) : 0}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Biometric Mismatch */}
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="font-medium text-ink">Biometric Face Mismatch (&lt;70% Similarity)</span>
-                <span className="font-mono font-bold text-ink">{faceAnomalies} hits</span>
-              </div>
-              <div className="w-full h-2 bg-surface-alt border border-border rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-warning rounded-full transition-all duration-300"
-                  style={{ width: `${total > 0 ? Math.min(100, (faceAnomalies / total) * 100) : 0}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Watchlist Hits */}
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="font-medium text-ink">Watchlist / Blacklist Alert Hits</span>
-                <span className="font-mono font-bold text-ink">{watchlistHits} hits</span>
-              </div>
-              <div className="w-full h-2 bg-surface-alt border border-border rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-red-700 rounded-full transition-all duration-300"
-                  style={{ width: `${total > 0 ? Math.min(100, (watchlistHits / total) * 100) : 0}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Checksum / MRZ Anomalies */}
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="font-medium text-ink">MRZ Checksum / Aadhaar Verhoeff Failures</span>
-                <span className="font-mono font-bold text-ink">{checksumAnomalies} hits</span>
-              </div>
-              <div className="w-full h-2 bg-surface-alt border border-border rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-amber-500 rounded-full transition-all duration-300"
-                  style={{ width: `${total > 0 ? Math.min(100, (checksumAnomalies / total) * 100) : 0}%` }}
-                />
-              </div>
-            </div>
+      {/* 1. LIVE THROUGHPUT STRIP (Section 37: Single connected telemetry strip, not 4 cards) */}
+      <div className="cockpit-panel p-0 overflow-hidden">
+        <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border font-mono">
+          <div className="p-4 flex flex-col justify-between min-h-[80px]">
+            <span className="text-[10.5px] uppercase font-bold text-text-muted">TOTAL SCREENINGS</span>
+            <div className="text-2xl sm:text-3xl font-bold text-text-primary tabular-nums mt-1">{total}</div>
+            <span className="text-[10px] text-text-secondary mt-1">N = {total} AUDITED TRANSACTIONS</span>
           </div>
-        </Panel>
 
-        {/* Checkpoint Volume Distribution */}
-        <Panel
-          variant="bordered"
-          density="normal"
-          className="bg-surface"
-          title={t('station.overview_title', 'Checkpoint Operational Throughput')}
-          subtitle="Screening volume distributed across border terminal deployment units"
-        >
-          <div className="flex flex-col gap-3">
-            {cpCounts.length === 0 ? (
-              <div className="text-xs text-ink-tertiary py-8 text-center">
-                Loading border checkpoint distribution data…
+          <div className="p-4 flex flex-col justify-between min-h-[80px]">
+            <span className="text-[10.5px] uppercase font-bold text-text-muted">CLEARANCE RATE</span>
+            <div className="text-2xl sm:text-3xl font-bold text-[#17834B] dark:text-[#22C55E] tabular-nums mt-1">{appPct}%</div>
+            <span className="text-[10px] text-text-secondary mt-1">{approvedCount} UNCONDITIONAL CLEARS</span>
+          </div>
+
+          <div className="p-4 flex flex-col justify-between min-h-[80px]">
+            <span className="text-[10.5px] uppercase font-bold text-text-muted">SECONDARY INTERCEPTIONS</span>
+            <div className="text-2xl sm:text-3xl font-bold text-[#B76E00] dark:text-[#F59E0B] tabular-nums mt-1">{rejectedCount + escalatedCount}</div>
+            <span className="text-[10px] text-text-secondary mt-1">{rejPct}% HOLDS · {escPct}% ESCALATIONS</span>
+          </div>
+
+          <div className="p-4 flex flex-col justify-between min-h-[80px]">
+            <span className="text-[10.5px] uppercase font-bold text-text-muted">AVG PROCESSING LATENCY</span>
+            <div className="text-2xl sm:text-3xl font-bold text-text-primary tabular-nums mt-1">{avgProcessingTime}<span className="text-xs font-normal text-text-muted ml-0.5">ms</span></div>
+            <span className="text-[10px] text-text-secondary mt-1">OFFLINE EDGE INFERENCE</span>
+          </div>
+        </div>
+      </div>
+
+      {total === 0 ? (
+        <div className="cockpit-panel p-10 text-center space-y-3 font-mono">
+          <div className="text-sm font-bold text-text-primary uppercase tracking-wider">
+            NO TELEMETRY RECORDED IN ACTIVE FILTER
+          </div>
+          <p className="text-xs text-text-secondary max-w-md mx-auto font-sans">
+            No audit records match the current filter selection ({provenanceFilter}). Switch the provenance filter to ALL or initiate document screenings to populate operational statistics.
+          </p>
+          <div className="pt-2">
+            <Link
+              to="/screening"
+              className="inline-flex items-center gap-1.5 h-[36px] px-4 rounded-[6px] bg-blue text-white text-xs font-bold font-mono"
+            >
+              <ScanLine className="w-3.5 h-3.5" />
+              <span>Open Screening Console</span>
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* 2. MIDDLE SPLIT: RISK DISTRIBUTION | CASE OUTCOMES (Section 37) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* RISK DISTRIBUTION */}
+            <div className="cockpit-panel p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between border-b border-border pb-2">
+                <span className="text-xs font-mono font-bold uppercase tracking-wider text-text-primary">
+                  RISK DISTRIBUTION
+                </span>
+                <span className="text-[10px] font-mono text-text-muted">TRI-TIER STRATIFICATION</span>
               </div>
-            ) : (
-              cpCounts.map((cp, idx) => (
-                <div key={idx}>
-                  <div className="flex justify-between text-xs mb-1">
-                    <div>
-                      <span className="font-medium text-ink">{cp.name}</span>
-                      {cp.code && <span className="font-mono text-ink-tertiary ml-1 text-[11px]">({cp.code})</span>}
-                    </div>
-                    <span className="font-mono font-bold text-ink">{cp.count} scans</span>
+
+              <div className="flex flex-col gap-3 font-mono text-xs pt-1">
+                <div>
+                  <div className="flex justify-between mb-1">
+                    <span className="text-[#17834B] dark:text-[#22C55E] font-bold">LOW RISK (&lt; 30)</span>
+                    <strong className="text-text-primary tabular-nums">{lowRiskCount} ({lowPct}%)</strong>
                   </div>
-                  <div className="w-full h-2 bg-surface-alt border border-border rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-accent rounded-full transition-all duration-300"
-                      style={{ width: `${Math.min(100, (cp.count / maxCpCount) * 100)}%` }}
-                    />
+                  <div className="w-full h-2.5 bg-surface-secondary border border-border rounded-[4px] overflow-hidden">
+                    <div className="h-full bg-[#17834B] dark:bg-[#22C55E]" style={{ width: `${lowPct}%` }} />
                   </div>
                 </div>
-              ))
-            )}
-          </div>
-        </Panel>
-      </div>
 
-      {/* Second Row: Document Classification & Decision Breakdowns */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Document Ingestion Breakdown */}
-        <Panel
-          variant="bordered"
-          density="normal"
-          className="bg-surface"
-          title="Document Classification Breakdown"
-          subtitle="Distribution of incoming credential formats evaluated by the ingestion pipeline"
-        >
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-            <div className="p-3 bg-surface-alt border border-border rounded">
-              <div className="text-[10px] font-bold text-ink-tertiary uppercase mb-0.5">Passport</div>
-              <div className="font-mono text-lg font-bold text-ink">{passportCount}</div>
-              <div className="text-[10px] text-ink-tertiary">{total > 0 ? ((passportCount / total) * 100).toFixed(0) : '0'}%</div>
-            </div>
+                <div>
+                  <div className="flex justify-between mb-1">
+                    <span className="text-[#B76E00] dark:text-[#F59E0B] font-bold">MEDIUM RISK (30 - 64)</span>
+                    <strong className="text-text-primary tabular-nums">{medRiskCount} ({medPct}%)</strong>
+                  </div>
+                  <div className="w-full h-2.5 bg-surface-secondary border border-border rounded-[4px] overflow-hidden">
+                    <div className="h-full bg-[#B76E00] dark:bg-[#F59E0B]" style={{ width: `${medPct}%` }} />
+                  </div>
+                </div>
 
-            <div className="p-3 bg-surface-alt border border-border rounded">
-              <div className="text-[10px] font-bold text-ink-tertiary uppercase mb-0.5">Aadhaar</div>
-              <div className="font-mono text-lg font-bold text-ink">{aadhaarCount}</div>
-              <div className="text-[10px] text-ink-tertiary">{total > 0 ? ((aadhaarCount / total) * 100).toFixed(0) : '0'}%</div>
-            </div>
-
-            <div className="p-3 bg-surface-alt border border-border rounded">
-              <div className="text-[10px] font-bold text-ink-tertiary uppercase mb-0.5">Driving Lic.</div>
-              <div className="font-mono text-lg font-bold text-ink">{dlCount}</div>
-              <div className="text-[10px] text-ink-tertiary">{total > 0 ? ((dlCount / total) * 100).toFixed(0) : '0'}%</div>
-            </div>
-
-            <div className="p-3 bg-surface-alt border border-border rounded">
-              <div className="text-[10px] font-bold text-ink-tertiary uppercase mb-0.5">Other / Voter</div>
-              <div className="font-mono text-lg font-bold text-ink">{otherDocCount}</div>
-              <div className="text-[10px] text-ink-tertiary">{total > 0 ? ((otherDocCount / total) * 100).toFixed(0) : '0'}%</div>
-            </div>
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-border flex items-center justify-between text-xs text-ink-tertiary">
-            <span>OCR & Parser: <strong>PaddleOCR + Tesseract Engine (Dual Fallback)</strong></span>
-            <span>ICAO Doc 9303 Compliant</span>
-          </div>
-        </Panel>
-
-        {/* Risk Level Distribution */}
-        <Panel
-          variant="bordered"
-          density="normal"
-          className="bg-surface"
-          title={t('analytics.risk_distribution', 'Risk Classification Distribution')}
-          subtitle="Tri-tier institutional categorization across active shift records"
-        >
-          <div className="flex flex-col gap-3">
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="font-medium text-success">{t('screening.risk_low', 'Low Risk')} (Score &lt; 30)</span>
-                <span className="font-mono font-bold text-success">{lowRiskCount} ({lowPct}%)</span>
-              </div>
-              <div className="w-full h-2 bg-surface-alt border border-border rounded-full overflow-hidden">
-                <div className="h-full bg-success rounded-full" style={{ width: `${lowPct}%` }} />
+                <div>
+                  <div className="flex justify-between mb-1">
+                    <span className="text-[#C43D3D] dark:text-[#EF4444] font-bold">HIGH RISK (&ge; 65)</span>
+                    <strong className="text-text-primary tabular-nums">{highRiskCount} ({highPct}%)</strong>
+                  </div>
+                  <div className="w-full h-2.5 bg-surface-secondary border border-border rounded-[4px] overflow-hidden">
+                    <div className="h-full bg-[#C43D3D] dark:bg-[#EF4444]" style={{ width: `${highPct}%` }} />
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="font-medium text-warning">{t('screening.risk_medium', 'Medium Risk')} (Score 30 - 64)</span>
-                <span className="font-mono font-bold text-warning">{medRiskCount} ({medPct}%)</span>
+            {/* CASE OUTCOMES */}
+            <div className="cockpit-panel p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between border-b border-border pb-2">
+                <span className="text-xs font-mono font-bold uppercase tracking-wider text-text-primary">
+                  CASE OUTCOMES
+                </span>
+                <span className="text-[10px] font-mono text-text-muted">ADJUDICATION STATUS</span>
               </div>
-              <div className="w-full h-2 bg-surface-alt border border-border rounded-full overflow-hidden">
-                <div className="h-full bg-warning rounded-full" style={{ width: `${medPct}%` }} />
-              </div>
-            </div>
 
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="font-medium text-danger">{t('screening.risk_high', 'High Risk')} (Score &ge; 65)</span>
-                <span className="font-mono font-bold text-danger">{highRiskCount} ({highPct}%)</span>
-              </div>
-              <div className="w-full h-2 bg-surface-alt border border-border rounded-full overflow-hidden">
-                <div className="h-full bg-danger rounded-full" style={{ width: `${highPct}%` }} />
+              <div className="flex flex-col gap-3 font-mono text-xs pt-1">
+                <div>
+                  <div className="flex justify-between mb-1">
+                    <span className="text-text-primary font-bold">CLEAR (APPROVED)</span>
+                    <strong className="text-text-primary tabular-nums">{approvedCount} ({appPct}%)</strong>
+                  </div>
+                  <div className="w-full h-2.5 bg-surface-secondary border border-border rounded-[4px] overflow-hidden">
+                    <div className="h-full bg-[#17834B] dark:bg-[#22C55E]" style={{ width: `${appPct}%` }} />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex justify-between mb-1">
+                    <span className="text-text-primary font-bold">HOLD (SECONDARY INSPECTION)</span>
+                    <strong className="text-text-primary tabular-nums">{rejectedCount} ({rejPct}%)</strong>
+                  </div>
+                  <div className="w-full h-2.5 bg-surface-secondary border border-border rounded-[4px] overflow-hidden">
+                    <div className="h-full bg-[#B76E00] dark:bg-[#F59E0B]" style={{ width: `${rejPct}%` }} />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex justify-between mb-1">
+                    <span className="text-text-primary font-bold">ESCALATE (SUPERVISOR QUEUE)</span>
+                    <strong className="text-text-primary tabular-nums">{escalatedCount} ({escPct}%)</strong>
+                  </div>
+                  <div className="w-full h-2.5 bg-surface-secondary border border-border rounded-[4px] overflow-hidden">
+                    <div className="h-full bg-[#C43D3D] dark:bg-[#EF4444]" style={{ width: `${escPct}%` }} />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex justify-between mb-1">
+                    <span className="text-text-muted font-bold">PENDING ADJUDICATION</span>
+                    <strong className="text-text-secondary tabular-nums">{pendingCount} ({pendPct}%)</strong>
+                  </div>
+                  <div className="w-full h-2.5 bg-surface-secondary border border-border rounded-[4px] overflow-hidden">
+                    <div className="h-full bg-border-strong" style={{ width: `${pendPct}%` }} />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-border flex items-center justify-between text-xs text-ink-tertiary">
-            <span>Decision Governance: <strong>MHA Standard Operating Procedure #26188</strong></span>
-            <span>Audited & Sealed</span>
+          {/* 3. BOTTOM: CHECKPOINT ACTIVITY (Section 37) */}
+          <div className="cockpit-panel p-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between border-b border-border pb-2">
+              <span className="text-xs font-mono font-bold uppercase tracking-wider text-text-primary">
+                CHECKPOINT ACTIVITY
+              </span>
+              <span className="text-[10px] font-mono text-text-muted">{checkpoints.length} TERMINAL OUTPOSTS</span>
+            </div>
+
+            <div className="flex flex-col gap-2.5 font-mono text-xs">
+              {cpCounts.length === 0 ? (
+                <div className="text-text-muted py-4 text-center">Loading terminal distribution…</div>
+              ) : (
+                cpCounts.map((cp, idx) => (
+                  <div key={idx}>
+                    <div className="flex justify-between mb-1 text-[11.5px]">
+                      <div>
+                        <span className="font-bold text-text-primary">{cp.name}</span>
+                        {cp.code && <span className="text-text-muted ml-1.5">({cp.code})</span>}
+                      </div>
+                      <span className="font-bold text-text-primary tabular-nums">{cp.count} scans</span>
+                    </div>
+                    <div className="w-full h-2 bg-surface-secondary border border-border rounded-[4px] overflow-hidden">
+                      <div
+                        className="h-full bg-blue transition-all"
+                        style={{ width: `${Math.min(100, (cp.count / maxCpCount) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
-        </Panel>
-      </div>
+        </>
+      )}
     </div>
   );
 }

@@ -1,15 +1,15 @@
 import React from 'react';
 import { resolveAssetUrl } from '../services/api';
-import { ScanFace, AlertTriangle, FileQuestion, UserX } from 'lucide-react';
-import StatusBadge from './ui/StatusBadge';
+import { ScanFace, AlertTriangle } from 'lucide-react';
 
 export default function BiometricComparison({
   docPhotoUrl,
   livePhotoUrl,
+  faceVerification = null,
   similarityScore = null,
   biometricMatchStatus = null,
-  livenessPassed = true,
-  engine = 'OpenCV Spatial-Gradient 512-D Local Fallback',
+  livenessPassed = null,
+  engine = '512-D Local Vector Matching',
   duplicateFlag = false,
   duplicateMatchedDoc = null,
   referenceMatchFlag = false,
@@ -18,263 +18,168 @@ export default function BiometricComparison({
   extractedName = 'DECLARED BEARER',
   className = '',
 }) {
-  const hasDoc = Boolean(docPhotoUrl);
-  const hasLive = Boolean(livePhotoUrl);
-  const isBiometricOnly = screeningMode === 'BIOMETRIC_ONLY' || (!hasDoc && hasLive);
+  const fv = faceVerification || {};
+  const effectiveScore = fv.similarity_score !== undefined ? fv.similarity_score : similarityScore;
+  const effectiveDocFace = fv.extracted_doc_face_url || docPhotoUrl;
+  const effectiveLiveFace = fv.raw_live_photo_url || livePhotoUrl;
+  const effectiveMatchStatus = fv.match_status || biometricMatchStatus;
 
-  const numericScore = typeof similarityScore === 'number' ? similarityScore : parseFloat(similarityScore);
-  const hasScore = !isNaN(numericScore) && numericScore !== null && similarityScore !== null;
+  const hasDocFace = Boolean(effectiveDocFace && effectiveDocFace !== 'NOT_PROVIDED' && effectiveDocFace !== 'NOT_DETECTED');
+  const hasLiveFace = Boolean(effectiveLiveFace && effectiveLiveFace !== 'NOT_PROVIDED' && effectiveLiveFace !== 'NOT_DETECTED');
 
-  const isMatch = hasScore && numericScore >= 70.0;
-  const isReview = hasScore && numericScore >= 50.0 && numericScore < 70.0;
+  const numericScore = typeof effectiveScore === 'number' ? effectiveScore : parseFloat(effectiveScore);
+  const hasScore = !isNaN(numericScore) && numericScore !== null && effectiveScore !== null;
 
-  let matchStatus = 'NOT RUN';
-  let matchType = 'neutral';
-  if (biometricMatchStatus === 'DOCUMENT_FACE_UNAVAILABLE') {
-    matchStatus = 'DOC FACE UNAVAILABLE';
-    matchType = 'warning';
-  } else if (biometricMatchStatus === 'LIVE_FACE_NOT_DETECTED') {
-    matchStatus = 'LIVE FACE NOT DETECTED';
-    matchType = 'warning';
-  } else if (hasDoc && hasLive && hasScore) {
-    matchStatus = isMatch ? 'MATCH' : isReview ? 'BORDERLINE' : 'MISMATCH';
-    matchType = isMatch ? 'success' : isReview ? 'warning' : 'danger';
-  } else if (biometricMatchStatus) {
-    matchStatus = biometricMatchStatus;
-    matchType = biometricMatchStatus === 'MATCH' ? 'success' : 'neutral';
-  }
+  const docSrc = hasDocFace ? resolveAssetUrl(effectiveDocFace) : null;
+  const liveSrc = hasLiveFace ? resolveAssetUrl(effectiveLiveFace) : null;
 
-  const docSrc = docPhotoUrl ? resolveAssetUrl(docPhotoUrl) : null;
-  const liveSrc = livePhotoUrl ? resolveAssetUrl(livePhotoUrl) : null;
+  // Liveness status
+  const effectiveLiveness = fv.liveness_verified ?? livenessPassed;
 
   return (
-    <div className={`bg-surface border border-border rounded p-4 flex flex-col gap-3.5 ${className}`}>
-      {/* Header */}
-      <div className="flex items-center justify-between pb-2.5 border-b border-border">
+    <div className={`cockpit-panel p-3.5 flex flex-col gap-3 ${className}`}>
+      {/* Header: Section 27 TRAVELER VERIFICATION */}
+      <div className="flex items-center justify-between pb-2 border-b border-border">
         <div className="flex items-center gap-2">
-          <ScanFace className="w-4 h-4 text-accent" />
-          <div>
-            <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-ink">
-              1:1 Biometric Comparison
-            </h3>
-            <p className="text-[11px] text-ink-secondary">
-              Substrate optical portrait vs. live traveler acquisition
-            </p>
-          </div>
+          <ScanFace className="w-4 h-4 text-blue" />
+          <span className="font-mono text-xs font-bold uppercase tracking-wider text-text-primary">
+            TRAVELER VERIFICATION
+          </span>
         </div>
-
-        <StatusBadge
-          status={matchStatus}
-          type={matchType}
-          score={hasScore ? numericScore : null}
-          size="compact"
-        />
+        <span className="text-[11px] font-mono text-text-secondary">
+          {screeningMode === 'BIOMETRIC_ONLY' ? 'BIOMETRIC ONLY' : '1:1 BIOMETRIC COMPARISON'}
+        </span>
       </div>
 
-      {/* 2 Photo Tiles + Match Readout */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-        {/* Document Photo Tile */}
+      {/* Two portrait windows: DOCUMENT PORTRAIT vs LIVE TRAVELER (150-180px per Section 27) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {/* DOCUMENT PORTRAIT */}
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.04em]">
-            <span>Document Photo</span>
-            <span className="font-mono-code text-[10px] text-ink-tertiary">
-              {hasDoc ? 'SUBSTRATE' : 'NOT PROVIDED'}
-            </span>
+          <div className="flex items-center justify-between text-[11px] font-mono font-semibold uppercase tracking-wider text-text-secondary">
+            <span>DOCUMENT PORTRAIT</span>
+            <span className="text-[10px] text-text-muted">SUBSTRATE</span>
           </div>
 
-          <div className="h-32 sm:h-36 bg-canvas border border-border rounded-sm overflow-hidden flex items-center justify-center p-1">
+          <div className="h-[160px] bg-canvas border border-border rounded-[6px] overflow-hidden flex items-center justify-center p-1 relative">
             {docSrc ? (
               <img
                 src={docSrc}
-                alt="Document Portrait"
-                className="max-h-full max-w-full object-contain rounded-sm"
+                alt="Document Face"
+                className="max-h-full max-w-full object-contain rounded-[4px]"
               />
             ) : (
-              <div className="flex flex-col items-center justify-center text-center p-2 text-ink-tertiary">
-                <FileQuestion className="w-7 h-7 opacity-40 mb-1" />
-                <span className="text-[11px] font-medium text-ink-secondary">No Document Photo</span>
-                <span className="text-[9px] uppercase tracking-wider text-ink-tertiary">NOT PROVIDED</span>
+              <div className="flex flex-col items-center justify-center text-center p-3 text-text-muted font-mono">
+                <span className="text-xs font-bold text-amber-600 dark:text-amber-400">
+                  DOCUMENT FACE
+                </span>
+                <span className="text-[11px] text-text-muted mt-0.5">
+                  NOT DETECTED
+                </span>
               </div>
-            )}
-          </div>
-
-          <div className="text-[11px] text-ink-secondary truncate">
-            Bearer:{' '}
-            <strong className="text-ink font-medium">
-              {hasDoc ? (extractedName || 'NOT DETECTED') : 'NOT AVAILABLE'}
-            </strong>
-            {biometricMatchStatus === 'DOCUMENT_FACE_UNAVAILABLE' && (
-              <span className="ml-1 text-[10px] text-amber-500 font-mono">(Face Not Localized)</span>
             )}
           </div>
         </div>
 
-        {/* Live Capture Photo Tile */}
+        {/* LIVE TRAVELER */}
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.04em]">
-            <span>Live Capture</span>
-            <span className="font-mono-code text-[10px] text-ink-tertiary">
-              {hasLive ? 'TERMINAL' : 'NOT PROVIDED'}
-            </span>
+          <div className="flex items-center justify-between text-[11px] font-mono font-semibold uppercase tracking-wider text-text-secondary">
+            <span>LIVE TRAVELER</span>
+            <span className="text-[10px] text-text-muted">TERMINAL</span>
           </div>
 
-          <div className="h-32 sm:h-36 bg-canvas border border-border rounded-sm overflow-hidden flex items-center justify-center p-1">
+          <div className="h-[160px] bg-canvas border border-border rounded-[6px] overflow-hidden flex items-center justify-center p-1 relative">
             {liveSrc ? (
               <img
                 src={liveSrc}
                 alt="Live Traveler"
-                className="max-h-full max-w-full object-contain rounded-sm"
+                className="max-h-full max-w-full object-contain rounded-[4px]"
               />
             ) : (
-              <div className="flex flex-col items-center justify-center text-center p-2 text-ink-tertiary">
-                <UserX className="w-7 h-7 opacity-40 mb-1" />
-                <span className="text-[11px] font-medium text-ink-secondary">No Live Photo</span>
-                <span className="text-[9px] uppercase tracking-wider text-ink-tertiary">NOT PROVIDED</span>
+              <div className="flex flex-col items-center justify-center text-center p-3 text-text-muted font-mono">
+                <span className="text-xs font-bold text-amber-600 dark:text-amber-400">
+                  LIVE FACE
+                </span>
+                <span className="text-[11px] text-text-muted mt-0.5">
+                  NOT DETECTED
+                </span>
               </div>
             )}
           </div>
-
-          <div className="text-[11px] text-ink-secondary truncate">
-            Status:{' '}
-            {hasLive ? (
-              <strong className={livenessPassed ? 'text-success' : 'text-warning'}>
-                {livenessPassed ? 'Liveness Verified' : 'Check Liveness'}
-              </strong>
-            ) : (
-              <strong className="text-ink-tertiary">NOT RUN</strong>
-            )}
-          </div>
         </div>
       </div>
 
-      {/* Centered Match Score Readout & Confidence Bar */}
-      <div className="bg-surface-alt border border-border rounded-sm p-3 flex flex-col gap-1.5">
-        <div className="flex items-baseline justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">
-            Similarity Confidence
-          </span>
-          <div className="flex items-baseline gap-1">
-            {hasScore ? (
-              <>
-                <span className="font-mono-code text-lg font-bold text-ink tabular-nums">
-                  {numericScore.toFixed(2)}%
-                </span>
-                <span className="text-[10.5px] font-mono-code text-ink-secondary">
-                  / threshold 70.0%
-                </span>
-              </>
-            ) : biometricMatchStatus === 'DOCUMENT_FACE_UNAVAILABLE' ? (
-              <span className="font-mono-code text-xs font-semibold text-amber-500">
-                DOCUMENT FACE UNAVAILABLE
-              </span>
-            ) : biometricMatchStatus === 'LIVE_FACE_NOT_DETECTED' ? (
-              <span className="font-mono-code text-xs font-semibold text-amber-500">
-                LIVE FACE NOT DETECTED
-              </span>
-            ) : (
-              <span className="font-mono-code text-xs font-semibold text-ink-tertiary">
-                NOT RUN {isBiometricOnly ? '(No Document Photo)' : '(Input Missing)'}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Thin Confidence Bar */}
-        <div className="h-1.5 w-full bg-border rounded-sm overflow-hidden relative">
-          <div
-            className={`h-full transition-[width] duration-200 ${
-              hasScore && isMatch ? 'bg-success' : hasScore && isReview ? 'bg-warning' : hasScore ? 'bg-danger' : 'bg-transparent'
-            }`}
-            style={{ width: `${hasScore ? Math.min(100, Math.max(0, numericScore)) : 0}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Reference Match Banner if hit */}
-      {referenceMatchFlag && referenceMatchDetails && (
-        <div className="p-2.5 bg-accent-subtle border border-[#BFDBFE] dark:border-blue-900 rounded-sm text-xs text-accent flex items-start gap-2">
-          <ScanFace className="w-4 h-4 shrink-0 mt-0.5 text-accent" />
-          <div>
-            <div className="font-semibold uppercase tracking-wider text-[10px]">
-              REFERENCE MATCH DETECTED (Source: Synthetic Reference Database)
-            </div>
-            <div className="text-xs mt-0.5 text-ink">
-              Matched Identity: <strong>{referenceMatchDetails.reference_holder_name}</strong> (Record #{referenceMatchDetails.document_number_on_record})
-            </div>
-            <div className="text-[10.5px] text-ink-secondary mt-0.5">
-              Match Basis: {referenceMatchDetails.match_basis} &bull; Biometric Similarity: {referenceMatchDetails.similarity_score}%
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Duplicate Alert Banner if hit */}
-      {duplicateFlag && (
-        <div className="p-2.5 bg-danger-subtle border border-[#FECACA] rounded-sm text-xs text-danger flex items-start gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <div>
-            <div className="font-semibold uppercase tracking-wider text-[10px]">
-              DUPLICATE IDENTITY DETECTED (Source: Synthetic Reference Database)
-            </div>
-            <div className="text-xs mt-0.5">
-              This face embedding matches a prior enrolled record (Document #{duplicateMatchedDoc || 'Previous Case'}).
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Stat Row: 4 Metric Columns */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-border text-xs">
-        <div className="flex flex-col">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">
-            Detection
-          </span>
-          <span className={`font-semibold mt-0.5 ${hasLive ? 'text-success' : 'text-ink-tertiary'}`}>
-            {hasLive ? 'VERIFIED' : 'NOT RUN'}
-          </span>
-        </div>
-
-        <div className="flex flex-col">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">
-            Similarity
-          </span>
-          <span className={`font-mono-code tabular-nums font-semibold mt-0.5 ${
-            hasScore ? (isMatch ? 'text-success' : isReview ? 'text-warning' : 'text-danger') : 'text-ink-tertiary'
-          }`}>
-            {hasScore ? `${numericScore.toFixed(2)}%` : 'NOT RUN'}
-          </span>
-        </div>
-
-        <div className="flex flex-col">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">
-            Liveness
-          </span>
-          <span className={`font-semibold mt-0.5 ${hasLive ? (livenessPassed ? 'text-success' : 'text-warning') : 'text-ink-tertiary'}`}>
-            {hasLive ? (livenessPassed ? 'VERIFIED' : 'REVIEW') : 'NOT RUN'}
-          </span>
-        </div>
-
-        <div className="flex flex-col">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">
-            Duplicate Check
-          </span>
-          <span className={`font-semibold mt-0.5 ${
-            hasDoc ? (!duplicateFlag ? 'text-success' : 'text-danger') : 'text-ink-tertiary'
-          }`}>
-            {hasDoc ? (!duplicateFlag ? 'CLEARED' : 'MATCH HIT') : 'NOT APPLICABLE'}
-          </span>
-        </div>
-      </div>
-
-      {/* Engine Provenance Footer */}
-      <div className="flex items-center justify-between pt-2 border-t border-border text-[10.5px] text-ink-secondary">
+      {/* Biometric Score (Section 28) */}
+      <div className="bg-surface-secondary border border-border rounded-[6px] p-2.5 flex items-center justify-between font-mono text-xs">
         <div>
-          Method: <strong className="text-ink">{engine}</strong>
+          <span className="text-[10.5px] uppercase text-text-muted block font-semibold">SIMILARITY</span>
+          <span className="text-sm font-bold text-text-primary">
+            {hasScore ? `${numericScore.toFixed(2)}%` : 'NOT AVAILABLE'}
+          </span>
         </div>
-        <div className="font-mono-code text-ink-tertiary">
-          Spatial 512-D Normalized
+        <div className="text-right">
+          <span className="text-[10.5px] uppercase text-text-muted block font-semibold">THRESHOLD</span>
+          <span className="text-sm font-bold text-text-secondary">70.0%</span>
         </div>
       </div>
+
+      {/* Liveness Verification Sequence (Section 29) */}
+      <div className="bg-surface-secondary border border-border rounded-[6px] p-2.5 flex flex-col gap-1.5">
+        <div className="flex items-center justify-between text-[10px] font-mono font-bold uppercase tracking-wider text-text-secondary pb-1 border-b border-border">
+          <span>LIVENESS VERIFICATION</span>
+          <span className={effectiveLiveness ? 'text-[#17834B] dark:text-[#22C55E]' : hasLiveFace ? 'text-[#B76E00] dark:text-[#F59E0B]' : 'text-text-muted'}>
+            {effectiveLiveness ? 'VERIFIED' : hasLiveFace ? 'UNVERIFIED' : 'NOT RUN'}
+          </span>
+        </div>
+
+        {/* 6 steps: height 28–32px per Section 29 */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 font-mono text-[10.5px]">
+          {[
+            { id: 'CENTER', label: '● CENTER' },
+            { id: 'LEFT', label: '● TURN LEFT' },
+            { id: 'RET1', label: '● RETURN' },
+            { id: 'RIGHT', label: '● TURN RIGHT' },
+            { id: 'RET2', label: '● RETURN' },
+            { id: 'BLINKS', label: '● BLINK ×4' },
+          ].map((step) => (
+            <div
+              key={step.id}
+              className={`h-[30px] px-2 rounded-[4px] border flex items-center justify-between ${
+                effectiveLiveness
+                  ? 'bg-[#E8F5EE] border-[#17834B]/30 text-[#17834B] dark:bg-[#082914] dark:text-[#22C55E]'
+                  : hasLiveFace
+                  ? 'bg-surface border-border text-text-secondary'
+                  : 'bg-surface/50 border-border/60 text-text-muted'
+              }`}
+            >
+              <span className="truncate">{step.label}</span>
+              <span className="text-[9px] font-bold">
+                {effectiveLiveness ? 'PASS' : hasLiveFace ? 'PEND' : 'WAIT'}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Duplicate / Reference Hits if applicable */}
+      {referenceMatchFlag && referenceMatchDetails && (
+        <div className="p-2 bg-blue-subtle border border-blue/30 rounded-[6px] text-xs text-blue flex items-start gap-2">
+          <ScanFace className="w-4 h-4 shrink-0 mt-0.5 text-blue" />
+          <div className="font-mono text-[11px]">
+            <strong className="uppercase">REFERENCE MATCH HIT:</strong>{' '}
+            {referenceMatchDetails.reference_holder_name} (#{referenceMatchDetails.document_number_on_record})
+          </div>
+        </div>
+      )}
+
+      {duplicateFlag && (
+        <div className="p-2 bg-danger-subtle border border-danger/30 rounded-[6px] text-xs text-danger flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="font-mono text-[11px]">
+            <strong className="uppercase">DUPLICATE IDENTITY DETECTED:</strong>{' '}
+            Matches prior enrolled record #{duplicateMatchedDoc || 'Previous Case'}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

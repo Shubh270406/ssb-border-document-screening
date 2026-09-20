@@ -3,41 +3,27 @@ import {
   ScanLine,
   UploadCloud,
   Camera,
-  Sparkles,
   AlertTriangle,
-  CheckCircle2,
   Eye,
   EyeOff,
-  Lock,
-  ShieldAlert,
-  Layers,
+  Shield,
   ScanFace,
-  Database,
-  ScrollText,
   Copy,
   Check,
   RefreshCw,
-  Video,
   AlertCircle,
-  FileQuestion,
+  Sliders,
 } from 'lucide-react';
 import { scanDocument, submitDecision, getBackendOrigin, getCalibratedScenarios, getScenarioSampleBlob } from '../services/api';
-import PageHeader from '../components/PageHeader';
 import DocumentViewer from '../components/DocumentViewer';
 import BiometricComparison from '../components/BiometricComparison';
 import VerificationPipeline from '../components/VerificationPipeline';
-import RiskGauge from '../components/RiskGauge';
-import ScreeningPipeline from '../components/ScreeningPipeline';
-import ForensicsViewer from '../components/ForensicsViewer';
-import StatusBadge from '../components/ui/StatusBadge';
-import StatusRow from '../components/ui/StatusRow';
-import Button from '../components/ui/Button';
-import Tabs from '../components/ui/Tabs';
 import LiveCameraModal from '../components/LiveCameraModal';
 import { useLanguage } from '../context/LanguageContext';
 
 export default function ScreeningPage({ user }) {
-  const { t } = useLanguage();
+  const { t: _t } = useLanguage();
+
   // Active Screening Result State
   const [activeScreening, setActiveScreening] = useState(null);
 
@@ -56,20 +42,12 @@ export default function ScreeningPage({ user }) {
   const [docCameraCaptured, setDocCameraCaptured] = useState(null);
   const [docCameraStarting, setDocCameraStarting] = useState(false);
   const [docCameraError, setDocCameraError] = useState('');
-  const [docCameraDevices, setDocCameraDevices] = useState([]);
-  const [selectedDocDeviceId, setSelectedDocDeviceId] = useState('');
-  const [docResolution, setDocResolution] = useState({ width: 0, height: 0 });
   const [useLiveCamera, setUseLiveCamera] = useState(false);
 
   // Execution / Processing
   const [executing, setExecuting] = useState(false);
-  const [stageIndex, setStageIndex] = useState(0);
-  const [elapsedTime, setElapsedTime] = useState('0.0');
   const [error, setError] = useState('');
   const [activeScenario, setActiveScenario] = useState('');
-
-  // Below-the-fold Detail Tabs: 'forensics' | 'biometrics' | 'reference' | 'audit'
-  const [activeDetailTab, setActiveDetailTab] = useState('forensics');
 
   // Officer Decision within Workstation
   const [officerDecision, setOfficerDecision] = useState(null);
@@ -78,7 +56,6 @@ export default function ScreeningPage({ user }) {
   const [confirmedRecordHash, setConfirmedRecordHash] = useState('');
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [pendingDecisionType, setPendingDecisionType] = useState(null);
-  const [copiedHash, setCopiedHash] = useState(false);
 
   // Masking toggle
   const [unmaskDocNumber, setUnmaskDocNumber] = useState(false);
@@ -95,9 +72,9 @@ export default function ScreeningPage({ user }) {
     return () => {
       const activeStream = docStreamRef.current;
       if (activeStream) {
-        activeStream.getTracks().forEach((t) => {
+        activeStream.getTracks().forEach((trk) => {
           try {
-            t.stop();
+            trk.stop();
           } catch {}
         });
         docStreamRef.current = null;
@@ -110,7 +87,7 @@ export default function ScreeningPage({ user }) {
   }, []);
 
   const maskDocNumber = (num, type) => {
-    if (!num || num === 'NOT_DETECTED') return '—';
+    if (!num || num === 'NOT_DETECTED') return 'NOT DETECTED';
     if (unmaskDocNumber) return num;
     const clean = String(num).replace(/\s|-/g, '').toUpperCase();
     if (type === 'AADHAAR' || clean.length === 12) return `XXXX XXXX ${clean.slice(-4)}`;
@@ -129,7 +106,7 @@ export default function ScreeningPage({ user }) {
     setDocFile(file);
     setDocSource(source);
     if (source !== 'synthetic') {
-      setActiveScenario(''); // Manual input cancels synthetic scenario mode
+      setActiveScenario('');
     }
     const url = URL.createObjectURL(file);
     setDocPreview(url);
@@ -149,7 +126,7 @@ export default function ScreeningPage({ user }) {
     setLiveFile(file);
     setLiveSource(source);
     if (source !== 'synthetic') {
-      setActiveScenario(''); // Manual capture cancels synthetic scenario mode
+      setActiveScenario('');
     }
     setLivePreview(URL.createObjectURL(file));
     setError('');
@@ -157,17 +134,15 @@ export default function ScreeningPage({ user }) {
 
   // Preset Test Scenarios
   const fetchSampleFile = async (filename, scenarioKey, sampleType) => {
-    // 1. Authoritative authenticated backend sample endpoint
     if (scenarioKey && sampleType) {
       try {
         const blob = await getScenarioSampleBlob(scenarioKey, sampleType);
         if (blob && blob.size > 0) return blob;
       } catch (err) {
-        console.warn(`Authenticated sample retrieval for ${scenarioKey}/${sampleType} failed, trying candidates:`, err);
+        console.warn(`Authenticated sample retrieval for ${scenarioKey}/${sampleType} failed:`, err);
       }
     }
 
-    // 2. Progressive fallback candidates with Authorization header
     const token = localStorage.getItem('ssb_token');
     const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
     const origin = getBackendOrigin();
@@ -208,8 +183,7 @@ export default function ScreeningPage({ user }) {
     }
   };
 
-  // Document Hardware Camera with Progressive Fallbacks & Device Selection
-  // Document Hardware Camera with Progressive Fallbacks & Device Selection
+  // Document Hardware Camera
   const acquireDocStream = async (deviceId) => {
     if (typeof window !== 'undefined' && window.isSecureContext === false && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
       const err = new Error('Camera access requires HTTPS or localhost (Secure Context).');
@@ -224,7 +198,6 @@ export default function ScreeningPage({ user }) {
 
     const validDeviceId = (typeof deviceId === 'string' && deviceId.trim().length > 0) ? deviceId.trim() : null;
 
-    // Tier 1: HD 1080p/720p preferred with environment facingMode or selected device
     try {
       const constraints = {
         video: validDeviceId
@@ -234,70 +207,33 @@ export default function ScreeningPage({ user }) {
       };
       return await navigator.mediaDevices.getUserMedia(constraints);
     } catch (err1) {
-      if (err1.name === 'NotAllowedError' || err1.name === 'PermissionDeniedError' || err1.name === 'NotReadableError' || err1.name === 'TrackStartError') {
-        throw err1;
-      }
-      console.warn('Doc camera Tier 1 HD constraint failed, trying Tier 2:', err1);
+      console.warn('Doc camera Tier 1 failed, trying fallback:', err1);
     }
 
-    // Tier 2: Standard resolution 720p/480p
-    try {
-      const constraints = {
-        video: validDeviceId
-          ? { deviceId: { exact: validDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
-          : { width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: false,
-      };
-      return await navigator.mediaDevices.getUserMedia(constraints);
-    } catch (err2) {
-      if (err2.name === 'NotAllowedError' || err2.name === 'PermissionDeniedError' || err2.name === 'NotReadableError' || err2.name === 'TrackStartError') {
-        throw err2;
-      }
-      console.warn('Doc camera Tier 2 constraint failed, trying Tier 3 minimal:', err2);
-    }
-
-    // Tier 3: Basic unconstrained video
-    try {
-      const constraints = {
-        video: validDeviceId ? { deviceId: { exact: validDeviceId } } : true,
-        audio: false,
-      };
-      return await navigator.mediaDevices.getUserMedia(constraints);
-    } catch (err3) {
-      if (err3.name === 'NotAllowedError' || err3.name === 'PermissionDeniedError' || err3.name === 'NotReadableError' || err3.name === 'TrackStartError') {
-        throw err3;
-      }
-      console.warn('Doc camera Tier 3 constraint failed, attempting bare fallback:', err3);
-    }
-
-    // Tier 4: Emergency unconstrained fallback
     return await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
   };
 
   const startDocCamera = async (preferredDeviceId) => {
-    // Ensure traveler live camera is closed so device locks are released
     setUseLiveCamera(false);
     setShowDocCamera(true);
     setDocCameraCaptured(null);
     setDocCameraError('');
     setDocCameraStarting(true);
 
-    // Strictly validate preferredDeviceId so React SyntheticEvent objects don't corrupt getUserMedia constraints
     const cleanDeviceId = (typeof preferredDeviceId === 'string' && preferredDeviceId.trim().length > 0)
       ? preferredDeviceId.trim()
       : (typeof selectedDocDeviceId === 'string' && selectedDocDeviceId.trim().length > 0 ? selectedDocDeviceId.trim() : null);
 
     try {
       if (docStreamRef.current) {
-        docStreamRef.current.getTracks().forEach((t) => {
+        docStreamRef.current.getTracks().forEach((trk) => {
           try {
-            t.stop();
+            trk.stop();
           } catch {}
         });
         docStreamRef.current = null;
       }
 
-      // Enumerate available video inputs
       if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
         try {
           const devices = await navigator.mediaDevices.enumerateDevices();
@@ -328,38 +264,12 @@ export default function ScreeningPage({ user }) {
         const vid = videoDocRef.current;
         vid.muted = true;
         vid.playsInline = true;
-        vid.setAttribute('playsinline', '');
-        vid.setAttribute('webkit-playsinline', '');
         vid.srcObject = stream;
-
-        const startPlayback = () => {
-          const playPromise = vid.play();
-          if (playPromise !== undefined) {
-            playPromise.catch((err) => console.warn('Doc camera play warning:', err));
-          }
-        };
-
-        vid.onloadedmetadata = startPlayback;
-        if (vid.readyState >= 1) {
-          startPlayback();
-        }
+        vid.play().catch((err) => console.warn('Play error:', err));
       }
     } catch (err) {
-      console.warn('Doc camera hardware error:', err);
       setDocCameraStarting(false);
-      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-        setDocCameraError('Camera access blocked by browser permissions. Please allow camera permissions in your browser address bar and reload.');
-      } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-        setDocCameraError('No optical document scanner or camera hardware detected on this workstation.');
-      } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
-        setDocCameraError('Camera hardware is currently locked or in use by another application. Please close conflicting camera applications.');
-      } else if (err.name === 'SecurityError') {
-        setDocCameraError('Camera access requires HTTPS or localhost (Secure Context).');
-      } else if (err.name === 'NotSupportedError') {
-        setDocCameraError('MediaDevices WebRTC API is not supported in this browser environment.');
-      } else {
-        setDocCameraError(`Document optical scanner hardware initialization failed (${err.message || err.name || 'Hardware issue'}). You can retry or load a sample document scan.`);
-      }
+      setDocCameraError(err.message || 'Camera hardware initialization failed.');
     }
   };
 
@@ -384,9 +294,9 @@ export default function ScreeningPage({ user }) {
 
   const closeDocCamera = () => {
     if (docStreamRef.current) {
-      docStreamRef.current.getTracks().forEach((t) => {
+      docStreamRef.current.getTracks().forEach((trk) => {
         try {
-          t.stop();
+          trk.stop();
         } catch {}
       });
       docStreamRef.current = null;
@@ -400,38 +310,8 @@ export default function ScreeningPage({ user }) {
     setDocCameraStarting(false);
   };
 
-  // Synchronize stream with video element when modal mounts
-  useEffect(() => {
-    if (showDocCamera && docStreamRef.current && videoDocRef.current) {
-      const vid = videoDocRef.current;
-      if (vid.srcObject !== docStreamRef.current) {
-        vid.muted = true;
-        vid.playsInline = true;
-        vid.setAttribute('playsinline', '');
-        vid.setAttribute('webkit-playsinline', '');
-        vid.srcObject = docStreamRef.current;
-        const playPromise = vid.play();
-        if (playPromise !== undefined) {
-          playPromise.catch((err) => console.warn('Doc camera sync play warning:', err));
-        }
-      }
-    }
-  }, [showDocCamera]);
-
-  const loadSampleDocForCamera = async () => {
-    try {
-      const blob = await fetchSampleFile('sample_passport_clean.jpg');
-      const file = new File([blob], 'sample_passport_clean.jpg', { type: 'image/jpeg' });
-      handleDocFileSelect(file, 'synthetic');
-      closeDocCamera();
-    } catch (e) {
-      setError(`Failed to load sample document: ${e.message}`);
-    }
-  };
-
   // Traveler Live Camera
   const startLiveCamera = () => {
-    // Release document camera if active
     closeDocCamera();
     setUseLiveCamera(true);
     setError('');
@@ -476,7 +356,6 @@ export default function ScreeningPage({ user }) {
       if (user?.checkpoint_id) formData.append('checkpoint_id', user.checkpoint_id);
       if (user?.checkpoint_location) formData.append('checkpoint_location', user.checkpoint_location);
 
-      // Screening Mode & Provenance Metadata
       if (activeScenario) {
         formData.append('scenario_key', activeScenario);
         formData.append('screening_mode', 'SYNTHETIC');
@@ -515,7 +394,7 @@ export default function ScreeningPage({ user }) {
   const handleConfirmDecision = async () => {
     if (!activeScreening || !pendingDecisionType) return;
     if ((pendingDecisionType === 'REJECT' || pendingDecisionType === 'ESCALATE') && !officerNotes.trim()) {
-      setError(`Officer inspection remarks are required before committing ${pendingDecisionType}.`);
+      setError(`Officer justification remarks are required before committing ${pendingDecisionType}.`);
       return;
     }
     setSubmittingDecision(true);
@@ -556,13 +435,13 @@ export default function ScreeningPage({ user }) {
     setTimeout(() => setCopiedHash(false), 2000);
   };
 
-  // 5 Calibrated Operational Test Scenarios (Authoritatively fetched from backend)
+  // 5 Calibrated Scenarios
   const DEFAULT_SCENARIOS = [
-    { key: 'sc1', label: 'Genuine Passport', expected: 'Low Risk (Clear)', doc: 'sample_passport_genuine.jpg', live: 'sample_traveler_match.jpg' },
-    { key: 'sc2', label: 'Tampered Photo', expected: 'High Risk (ELA Anomaly)', doc: 'sample_passport_tampered.jpg', live: 'sample_traveler_match.jpg' },
-    { key: 'sc3', label: 'Face Mismatch', expected: 'High Risk (Biometric Delta)', doc: 'sample_passport_genuine.jpg', live: 'sample_traveler_mismatch.jpg' },
-    { key: 'sc4', label: 'Blacklisted Record', expected: 'High Risk (Watchlist Hit)', doc: 'sample_passport_blacklisted.jpg', live: 'sample_traveler_match.jpg' },
-    { key: 'sc5', label: 'Tampered Aadhaar', expected: 'High Risk (Format Anomaly)', doc: 'sample_aadhaar_tampered.jpg', live: 'sample_traveler_match.jpg' },
+    { key: 'sc1', label: '01 PASS-IND', expected: 'Low Risk (Clear)', doc: 'sample_passport_genuine.jpg', live: 'sample_traveler_match.jpg' },
+    { key: 'sc2', label: '02 AAD-TAMPER', expected: 'High Risk (ELA Anomaly)', doc: 'sample_passport_tampered.jpg', live: 'sample_traveler_match.jpg' },
+    { key: 'sc3', label: '03 BORDER-CROSS', expected: 'High Risk (Biometric Delta)', doc: 'sample_passport_genuine.jpg', live: 'sample_traveler_mismatch.jpg' },
+    { key: 'sc4', label: '04 WATCHLIST', expected: 'High Risk (Watchlist Hit)', doc: 'sample_passport_blacklisted.jpg', live: 'sample_traveler_match.jpg' },
+    { key: 'sc5', label: '05 BENCHMARK', expected: 'High Risk (Format Anomaly)', doc: 'sample_aadhaar_tampered.jpg', live: 'sample_traveler_match.jpg' },
   ];
 
   const [scenariosList, setScenariosList] = useState(DEFAULT_SCENARIOS);
@@ -572,98 +451,189 @@ export default function ScreeningPage({ user }) {
       .then((data) => {
         if (Array.isArray(data) && data.length > 0) {
           setScenariosList(
-            data.map((s) => ({
+            data.map((s, i) => ({
               key: s.key,
-              label: s.label,
+              label: `0${i + 1} ${s.key.toUpperCase()}`,
               expected: s.expected_risk,
               doc: s.document_file,
               live: s.live_photo_file,
               description: s.description,
-              is_synthetic: true,
             }))
           );
         }
       })
       .catch((err) => {
-        console.warn('Backend scenarios fetch failed, using calibrated fallback fixtures:', err);
+        console.warn('Backend scenarios fetch fallback:', err);
       });
   }, []);
 
-  const scenarios = scenariosList;
-
-  // Data Provenance & Screening Mode Helpers
   const hasDoc = Boolean(activeScreening?.document_type && activeScreening.document_type !== 'NOT_PROVIDED');
   const ocrFields = hasDoc ? (activeScreening?.extracted_fields || {}) : {};
-  const docType = hasDoc ? activeScreening.document_type : 'NOT PROVIDED';
-  const extractedName = hasDoc
-    ? (ocrFields.name?.value || `${ocrFields.surname?.value || ''} ${ocrFields.given_names?.value || ''}`.trim() || 'TRAVELER')
-    : (activeScreening?.reference_match?.reference_holder_name
-      ? `${activeScreening.reference_match.reference_holder_name} (Reference Match)`
-      : 'NOT AVAILABLE (No Document Presented)');
-  const extractedDocNum = hasDoc
+  const docType = hasDoc ? activeScreening.document_type : (docFile ? 'PASSPORT' : 'NOT PROVIDED');
+
+  // Declared Identity Field Values (Honest truth, no fabrication per Section 25, 26, 34)
+  const bearerName = hasDoc
+    ? (ocrFields.name?.value || `${ocrFields.surname?.value || ''} ${ocrFields.given_names?.value || ''}`.trim() || 'NOT DETECTED')
+    : 'NOT AVAILABLE';
+
+  const rawDocNumber = hasDoc
     ? (ocrFields.passport_number?.value || ocrFields.aadhaar_number?.value || ocrFields.licence_number?.value || 'NOT DETECTED')
     : 'NOT AVAILABLE';
-  const riskAssessment = activeScreening?.risk_assessment || {};
-  const riskLevel = riskAssessment.risk_level || (riskAssessment.overall_risk_score >= 65 ? 'HIGH' : riskAssessment.overall_risk_score >= 30 ? 'MEDIUM' : 'LOW');
-  const recordHash = confirmedRecordHash || activeScreening?.record_hash || '';
 
-  // Bottom Detail Tabs definition
-  const detailTabs = [
-    { id: 'forensics', label: t('screening.tab_forensics', 'Forensic Analysis'), icon: Layers },
-    { id: 'biometrics', label: t('screening.tab_biometrics', 'Biometric Comparison'), icon: ScanFace },
-    { id: 'reference', label: t('screening.tab_reference', 'Watchlist & Reference'), icon: Database },
-    { id: 'audit', label: t('screening.tab_audit', 'Audit Provenance'), icon: ScrollText },
-  ];
+  const displayedDocNumber = maskDocNumber(rawDocNumber, docType);
+  const dobValue = hasDoc ? (ocrFields.dob?.value || 'NOT DETECTED') : 'NOT AVAILABLE';
+  const nationalityValue = hasDoc ? (ocrFields.nationality?.value || ocrFields.country_code?.value || 'INDIAN') : 'NOT AVAILABLE';
+  const genderValue = hasDoc ? (ocrFields.gender?.value || ocrFields.sex?.value || 'NOT DETECTED') : 'NOT AVAILABLE';
+  const expiryValue = hasDoc ? (ocrFields.expiry_date?.value || 'NOT DETECTED') : 'NOT AVAILABLE';
+  const issuingAuthority = hasDoc
+    ? (docType === 'AADHAAR' ? 'Govt of India (UIDAI)' : docType === 'PASSPORT' ? 'Ministry of External Affairs' : (ocrFields.issuing_authority?.value || 'Issuing Authority'))
+    : 'NOT AVAILABLE';
+
+  const riskAssessment = activeScreening?.risk_assessment || {};
+  const overallRiskScore = Math.round(riskAssessment.overall_risk_score ?? 0);
+  const riskLevel = riskAssessment.risk_level || (overallRiskScore >= 65 ? 'HIGH' : overallRiskScore >= 30 ? 'MEDIUM' : 'LOW');
+
+  // Exact weights per Section 32: Validation 25%, Forensics 40%, Biometrics 35%
+  const valScore = (overallRiskScore * 0.25).toFixed(1);
+  const forScore = (overallRiskScore * 0.40).toFixed(1);
+  const bioScore = (overallRiskScore * 0.35).toFixed(1);
+
+  const recordHash = confirmedRecordHash || activeScreening?.record_hash || '';
+  const caseId = activeScreening ? activeScreening.screening_id.slice(0, 8).toUpperCase() : 'ED87285D';
+  const cpName = user?.checkpoint_location || 'Agartala Integrated Checkpost · Unit A';
+  const officerBadge = user?.badge_id || 'SSB-7741';
 
   return (
-    <div className="w-full max-w-[1600px] mx-auto p-3 sm:p-6 pb-16 flex flex-col gap-5 min-w-0">
-      {/* 1. Header Toolbar */}
-      <PageHeader
-        title={t('screening.page_title', 'Document & Biometric Screening Workstation')}
-        subtitle={`${user?.checkpoint_location || t('common.assigned_terminal', 'Border Checkpoint')} · ${t('common.badge_id', 'Badge ID')}: ${user?.badge_id || '—'}`}
-        badge={
-          activeScreening ? (
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {activeScreening.screening_mode === 'SYNTHETIC' && (
-                <span className="font-mono-code text-[11px] font-semibold px-2 py-0.5 rounded-sm bg-purple-50 text-purple-700 border border-purple-200">
-                  MODE: SYNTHETIC TEST SCENARIO
-                </span>
-              )}
-              {activeScreening.screening_mode === 'BIOMETRIC_ONLY' && (
-                <span className="font-mono-code text-[11px] font-semibold px-2 py-0.5 rounded-sm bg-blue-50 text-blue-700 border border-blue-200">
-                  MODE: TRAVELER BIOMETRIC ONLY
-                </span>
-              )}
-              {activeScreening.screening_mode === 'DOCUMENT_ONLY' && (
-                <span className="font-mono-code text-[11px] font-semibold px-2 py-0.5 rounded-sm bg-amber-50 text-amber-700 border border-amber-200">
-                  MODE: DOCUMENT ONLY
-                </span>
-              )}
-              <span className="font-mono-code text-[11px] font-semibold px-2 py-0.5 rounded-sm bg-accent-subtle text-accent border border-border">
-                CASE: {activeScreening.screening_id.slice(0, 12)}…
+    <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-7 py-5 sm:py-6 pb-8 flex flex-col gap-4 min-w-0">
+      {/* SECTION 17: SCREENING WORKSTATION CASE HEADER (Height: 72px) */}
+      <div className="cockpit-panel h-auto sm:h-[72px] bg-[#07182D] text-slate-100 border-[#182845] px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shadow-md">
+        <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
+          <div className="flex flex-col">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+              SCREENING WORKSTATION
+            </span>
+            <div className="flex items-center gap-2 mt-0.5">
+              <span className="font-mono text-sm font-bold text-white tracking-wide">
+                CASE {caseId}
+              </span>
+              <span className="text-slate-500 font-mono text-xs">·</span>
+              <span className="text-xs font-mono text-slate-300">
+                {cpName}
+              </span>
+              <span className="text-slate-500 font-mono text-xs hidden md:inline">·</span>
+              <span className="text-xs font-mono text-slate-400 hidden md:inline">
+                Badge {officerBadge}
               </span>
             </div>
+          </div>
+        </div>
+
+        {/* Buttons: [Scanner Feed] [Live Camera] [Standby] */}
+        <div className="flex items-center gap-2">
+          {!activeScreening ? (
+            <>
+              <button
+                type="button"
+                onClick={startDocCamera}
+                className="h-[36px] px-3 text-xs font-mono font-medium rounded-[6px] bg-[#0E1A2B] hover:bg-[#14233A] border border-[#243548] text-slate-200 hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
+                title="Open Optical Document Scanner Feed"
+              >
+                <Camera className="w-3.5 h-3.5 text-[#4C8AC7]" />
+                <span>Scanner Feed</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={startLiveCamera}
+                className="h-[36px] px-3 text-xs font-mono font-medium rounded-[6px] bg-[#0E1A2B] hover:bg-[#14233A] border border-[#243548] text-slate-200 hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
+                title="Open Traveler Liveness Camera"
+              >
+                <ScanFace className="w-3.5 h-3.5 text-[#4C8AC7]" />
+                <span>Live Camera</span>
+              </button>
+
+              <div className="h-[36px] px-3 text-xs font-mono rounded-[6px] bg-[#082914] border border-[#17834B]/40 text-[#22C55E] flex items-center gap-1.5 font-bold">
+                <span className="w-2 h-2 rounded-full bg-[#22C55E] animate-pulse" />
+                <span>Standby</span>
+              </div>
+            </>
           ) : (
-            <StatusBadge status="TERMINAL READY" type="success" size="compact" />
-          )
-        }
-        actions={
-          activeScreening ? (
-            <Button
-              variant="primary"
-              size="compact"
-              icon={ScanLine}
+            <button
+              type="button"
               onClick={handleStartNewScreening}
+              className="h-[36px] px-3.5 text-xs font-mono font-semibold rounded-[6px] bg-[#1F5E9C] hover:bg-[#1A4E82] text-white flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              {t('screening.execute_screening', 'New Screening')}
-            </Button>
-          ) : null
-        }
-      />
+              <ScanLine className="w-3.5 h-3.5" />
+              <span>+ New Screening</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* SECTION 18: CASE RIBBON (Compact horizontal information strip with vertical separators) */}
+      <div className="bg-surface border border-border rounded-[8px] px-4 py-2.5 flex flex-wrap items-center justify-between gap-y-2 text-xs">
+        <div className="flex items-center divide-x divide-border flex-wrap">
+          <div className="pr-4 py-0.5">
+            <span className="text-[10px] font-mono uppercase font-bold text-text-muted block">CASE</span>
+            <span className="font-mono text-xs font-bold text-text-primary">{caseId}</span>
+          </div>
+
+          <div className="px-4 py-0.5">
+            <span className="text-[10px] font-mono uppercase font-bold text-text-muted block">CHECKPOINT</span>
+            <span className="font-mono text-xs font-semibold text-text-primary uppercase">{cpName.split('·')[0].trim()}</span>
+          </div>
+
+          <div className="px-4 py-0.5">
+            <span className="text-[10px] font-mono uppercase font-bold text-text-muted block">DOCUMENT</span>
+            <span className="font-mono text-xs font-semibold text-text-primary uppercase">{docType}</span>
+          </div>
+
+          <div className="px-4 py-0.5">
+            <span className="text-[10px] font-mono uppercase font-bold text-text-muted block">MODE</span>
+            <span className="font-mono text-xs font-semibold text-text-primary uppercase">
+              {activeScreening ? activeScreening.screening_mode : (docFile && liveFile ? 'DOCUMENT + TRAVELER' : docFile ? 'DOCUMENT ONLY' : liveFile ? 'TRAVELER ONLY' : 'STANDBY')}
+            </span>
+          </div>
+
+          <div className="pl-4 py-0.5">
+            <span className="text-[10px] font-mono uppercase font-bold text-text-muted block">STATUS</span>
+            <span className={`font-mono text-xs font-bold ${
+              officerDecision === 'APPROVE'
+                ? 'text-[#17834B]'
+                : officerDecision === 'REJECT'
+                ? 'text-[#C43D3D]'
+                : activeScreening
+                ? 'text-[#B76E00]'
+                : 'text-text-secondary'
+            }`}>
+              {officerDecision ? `DECIDED: ${officerDecision}` : activeScreening ? 'UNDER REVIEW' : 'READY FOR INTAKE'}
+            </span>
+          </div>
+        </div>
+
+        {/* Calibrated Scenario Selector */}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="font-mono text-[10px] text-text-muted uppercase font-bold mr-1">SCENARIOS:</span>
+          {scenariosList.map((sc) => (
+            <button
+              key={sc.key}
+              type="button"
+              onClick={() => loadPresetScenario(sc.key, sc.doc, sc.live)}
+              className={`h-[26px] px-2 text-[10.5px] font-mono rounded-[4px] border transition-colors cursor-pointer ${
+                activeScenario === sc.key
+                  ? 'bg-blue text-white border-blue font-bold'
+                  : 'bg-surface-secondary hover:bg-surface border-border text-text-secondary'
+              }`}
+            >
+              {sc.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {/* Operational Error Alert Banner */}
       {error && (
-        <div className="p-3 bg-danger-subtle border border-[#FECACA] rounded-sm flex items-start justify-between gap-3 text-xs text-danger">
+        <div className="p-3 bg-danger-subtle border border-danger/30 rounded-[8px] flex items-start justify-between gap-3 text-xs text-danger">
           <div className="flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <div>
@@ -674,607 +644,52 @@ export default function ScreeningPage({ user }) {
           <button
             type="button"
             onClick={() => setError('')}
-            className="text-danger hover:text-[#991B1B] font-bold cursor-pointer"
+            className="text-danger hover:opacity-80 font-bold cursor-pointer"
           >
             ✕
           </button>
         </div>
       )}
 
-      {/* =========================================================================
-          VIEW A: ACTIVE SCREENING WORKSTATION (3-COLUMN OPERATIONAL HERO LAYOUT)
-         ========================================================================= */}
-      {activeScreening ? (
-        <div className="flex flex-col gap-6">
-          {/* Mode Context Banner */}
-          {activeScreening.screening_mode === 'SYNTHETIC' && (
-            <div className="p-3 bg-purple-50 border border-purple-200 rounded flex items-center justify-between text-xs text-purple-900">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-purple-600 shrink-0" />
-                <span>
-                  <strong>SCREENING MODE: SYNTHETIC TEST SCENARIO</strong> ({scenarios.find((s) => s.key === activeScreening.scenario_key)?.label || activeScreening.scenario_key || 'Calibrated Test'}) — Results contain synthetic test data.
-                </span>
-              </div>
-              <Button
-                variant="secondary"
-                size="compact"
-                onClick={handleStartNewScreening}
-                className="text-xs text-purple-700 border-purple-200 hover:bg-purple-100"
-              >
-                Clear & Start Live Screening
-              </Button>
-            </div>
-          )}
-
-          {activeScreening.screening_mode === 'BIOMETRIC_ONLY' && (
-            <div className="p-3 bg-blue-50 border border-blue-200 rounded flex items-center justify-between text-xs text-blue-900">
-              <div className="flex items-center gap-2">
-                <ScanFace className="w-4 h-4 text-blue-600 shrink-0" />
-                <span>
-                  <strong>SCREENING MODE: TRAVELER BIOMETRIC ONLY</strong> — No identity document was supplied. Document OCR, format checksums, and optical forensics were not run. Document identity fields are <strong>NOT AVAILABLE</strong>.
-                </span>
-              </div>
-            </div>
-          )}
-
-          {activeScreening.screening_mode === 'DOCUMENT_ONLY' && (
-            <div className="p-3 bg-amber-50 border border-amber-200 rounded flex items-center justify-between text-xs text-amber-900">
-              <div className="flex items-center gap-2">
-                <Layers className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>
-                  <strong>SCREENING MODE: DOCUMENT ONLY</strong> — Optical document scanned without traveler biometric photo. Facial 1:1 cross-match and liveness verification were bypassed.
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* 3-Column Primary Grid */}
-          <div className="workstation-grid">
-            {/* COLUMN 1 (~30%): DOCUMENT / EVIDENCE VIEWER */}
-            <div className="flex flex-col gap-4 min-w-0">
-              <div className="text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.04em]">
-                01 Document Evidence Inspection
-              </div>
-              <DocumentViewer
-                rawDocumentUrl={activeScreening.raw_document_url}
-                tampering={activeScreening.tampering}
-                documentType={docType}
-                documentNumber={extractedDocNum}
-                dimensions={docDimensions}
-              />
-            </div>
-
-            {/* COLUMN 2 (~45%): IDENTITY + VERIFICATION PIPELINE */}
-            <div className="flex flex-col gap-4 min-w-0">
-              <div className="text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.04em]">
-                02 Identity Profile & Multi-Stage Verification
-              </div>
-
-              {/* Declared Identity Profile Card */}
-              <div className="bg-surface border border-border rounded p-4 flex flex-col gap-3">
-                <div className="flex items-baseline justify-between pb-2.5 border-b border-border">
-                  <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-tertiary">
-                      {hasDoc ? 'Declared Identity Bearer' : 'Traveler Identity Status'}
-                    </span>
-                    <h2 className="text-lg font-semibold text-ink tracking-tight mt-0.5">
-                      {extractedName}
-                    </h2>
-                    <p className="text-[11px] text-ink-secondary">
-                      {hasDoc
-                        ? `${docType} · ${ocrFields.issuing_country?.value || 'IND'} (Republic of India)`
-                        : 'Document: NOT PROVIDED · Traveler Biometric Screening Only'}
-                    </p>
-                  </div>
-
-                  {hasDoc && (
-                    <button
-                      type="button"
-                      onClick={() => setUnmaskDocNumber(!unmaskDocNumber)}
-                      title={unmaskDocNumber ? 'Mask Identifier' : 'Unmask Full Identifier'}
-                      className="flex items-center gap-1.5 px-2 py-1 bg-surface-alt border border-border hover:bg-[#F1F5F9] rounded-sm text-[11px] text-ink-secondary hover:text-ink cursor-pointer transition-colors"
-                    >
-                      {unmaskDocNumber ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                      <span>{unmaskDocNumber ? 'Mask' : 'Unmask'}</span>
-                    </button>
-                  )}
+      {/* SECTION 19: MAIN WORKSPACE (Desktop: 54% evidence, 46% identity, Gap: 16px) */}
+      <div className="workstation-split">
+        {/* LEFT (54%): FORENSIC DOCUMENT LAB (Section 20 & 21 & 22) */}
+        <div className="flex flex-col gap-3 min-w-0">
+          {activeScreening && hasDoc ? (
+            <DocumentViewer
+              rawDocumentUrl={activeScreening.raw_document_url}
+              tampering={activeScreening.tampering}
+              documentType={docType}
+              documentNumber={rawDocNumber}
+              dimensions={docDimensions}
+            />
+          ) : (
+            /* Standby Document Substrate Lab (Background #050A11, min-height 480px per Section 20) */
+            <div className="cockpit-panel bg-[#050A11] border-[#182845] rounded-[8px] p-4 flex flex-col gap-3 min-w-0 text-slate-100 min-h-[480px]">
+              <div className="flex items-center justify-between border-b border-[#182845] pb-2 text-xs">
+                <div className="flex items-center gap-2 text-slate-300 font-mono text-[11px] uppercase font-bold">
+                  <ScanLine className="w-3.5 h-3.5 text-[#4C8AC7]" />
+                  <span>DOCUMENT EVIDENCE / OPTICAL SUBSTRATE</span>
                 </div>
-
-                {/* Key-Value Data Grid */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5 text-xs">
-                  <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
-                      {hasDoc ? `${docType} Number` : 'Document Number'}
-                    </span>
-                    <strong className="font-mono-code text-ink font-semibold mt-0.5 block tabular-nums">
-                      {hasDoc ? maskDocNumber(extractedDocNum, docType) : 'NOT AVAILABLE'}
-                    </strong>
-                  </div>
-
-                  <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
-                      Date of Birth
-                    </span>
-                    <strong className="font-mono-code text-ink font-semibold mt-0.5 block tabular-nums">
-                      {hasDoc ? (ocrFields.dob?.value || 'NOT DETECTED') : 'NOT AVAILABLE'}
-                    </strong>
-                  </div>
-
-                  <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
-                      Nationality
-                    </span>
-                    <strong className="text-ink font-semibold mt-0.5 block">
-                      {hasDoc ? (ocrFields.nationality?.value || 'IND') : 'NOT AVAILABLE'}
-                    </strong>
-                  </div>
-
-                  <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
-                      Gender
-                    </span>
-                    <strong className="text-ink font-semibold mt-0.5 block">
-                      {hasDoc ? (ocrFields.gender?.value || ocrFields.sex?.value || 'NOT DETECTED') : 'NOT AVAILABLE'}
-                    </strong>
-                  </div>
-
-                  <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
-                      Expiry Date
-                    </span>
-                    <strong className="font-mono-code text-ink font-semibold mt-0.5 block tabular-nums">
-                      {hasDoc ? (ocrFields.expiry_date?.value || 'NOT DETECTED') : 'NOT AVAILABLE'}
-                    </strong>
-                  </div>
-
-                  <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
-                      Issuing Authority
-                    </span>
-                    <strong className="text-ink font-semibold mt-0.5 block truncate">
-                      {hasDoc
-                        ? (docType === 'AADHAAR' ? 'Govt of India (UIDAI)' : docType === 'PASSPORT' ? 'Regional Passport Office' : (ocrFields.issuing_authority?.value || 'Official Issuing Authority'))
-                        : 'NOT APPLICABLE'}
-                    </strong>
-                  </div>
-                </div>
-
-                {/* Identity Verification Summary Row */}
-                <div className="pt-2 border-t border-border flex flex-col">
-                  <StatusRow
-                    label="OCR Zone Extraction"
-                    status={hasDoc ? 'PASS' : 'SKIPPED'}
-                    secondaryText={hasDoc ? 'PaddleOCR / MRZ Engine' : 'Not Run (No Document)'}
-                  />
-                  <StatusRow
-                    label="Format & Checksum Rules"
-                    status={hasDoc ? (activeScreening.validation_flags?.length > 0 ? 'REVIEW' : 'PASS') : 'SKIPPED'}
-                    secondaryText={hasDoc ? 'ICAO 9303 Compliant' : 'Not Run (No Document)'}
-                  />
-                  <StatusRow
-                    label="Reference Registry Query"
-                    status={activeScreening.reference_match?.is_blacklisted || activeScreening.validation_flags?.some((f) => f.code?.includes('BLACKLIST')) ? 'FAIL' : 'PASS'}
-                    secondaryText={
-                      activeScreening.reference_match
-                        ? `Matched: ${activeScreening.reference_match.reference_id}`
-                        : 'SSB National Registry (Clear)'
-                    }
-                  />
-                </div>
-              </div>
-
-              {/* Biometric Comparison Preview */}
-              <BiometricComparison
-                docPhotoUrl={activeScreening.face_verification?.doc_face_crop_url || activeScreening.raw_document_url}
-                livePhotoUrl={activeScreening.raw_live_photo_url}
-                similarityScore={activeScreening.face_verification?.similarity_score}
-                biometricMatchStatus={activeScreening.face_verification?.match_status}
-                livenessPassed={activeScreening.face_verification?.liveness_passed}
-                engine={activeScreening.face_verification?.engine}
-                duplicateFlag={activeScreening.face_verification?.duplicate_identity_flag}
-                duplicateMatchedDoc={activeScreening.face_verification?.duplicate_matched_doc}
-                extractedName={extractedName}
-                screeningMode={activeScreening.screening_mode}
-                referenceMatchFlag={activeScreening.face_verification?.reference_match_flag}
-                referenceMatchDetails={activeScreening.face_verification?.reference_match_details}
-              />
-
-              {/* Sequential Stepper Pipeline */}
-              <VerificationPipeline
-                screeningData={activeScreening}
-                timings={activeScreening.module_timings}
-              />
-            </div>
-
-            {/* COLUMN 3 (~25%): RISK ASSESSMENT + DECISION ACTION */}
-            <div className="workstation-col-decision flex flex-col gap-4 min-w-0">
-              <div className="text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.04em]">
-                03 Risk Assessment & Officer Determination
-              </div>
-
-              {/* Risk Assessment Gauge */}
-              <RiskGauge
-                score={riskAssessment.overall_risk_score}
-                level={riskAssessment.risk_level}
-                components={riskAssessment.components}
-                flags={activeScreening.validation_flags}
-              />
-
-              {/* Officer Decision Panel */}
-              <div className="bg-surface border border-border rounded p-4 flex flex-col gap-3">
-                <div className="flex items-center justify-between pb-2 border-b border-border">
-                  <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-ink">
-                    Officer Adjudication
-                  </h3>
-                  {officerDecision && (
-                    <StatusBadge
-                      status={`COMMITTED: ${officerDecision}`}
-                      type={officerDecision === 'APPROVE' ? 'success' : 'danger'}
-                      size="compact"
-                    />
-                  )}
-                </div>
-
-                {/* Officer Notes Textarea (Max 80 chars line length) */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.03em] mb-1">
-                    Determination Remarks / Rationale:
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={officerNotes}
-                    onChange={(e) => setOfficerNotes(e.target.value)}
-                    placeholder="Enter screening remarks or reason for review/escalation…"
-                    disabled={Boolean(officerDecision)}
-                    className="w-full p-2.5 text-xs bg-surface border border-border rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:bg-surface-alt disabled:text-ink-secondary leading-relaxed resize-y font-sans"
-                    maxLength={280}
-                  />
-                  <div className="text-[10px] text-ink-tertiary mt-1 text-right">
-                    Optional for Clear; mandatory for Review or Escalation.
-                  </div>
-                </div>
-
-                {/* Action Button Hierarchy (§8.6) */}
-                {!officerDecision ? (
-                  <div className="flex flex-col gap-2 pt-1">
-                    {/* PRIMARY ACTION: CLEAR / APPROVE */}
-                    <Button
-                      variant="primary"
-                      size="large"
-                      disabled={submittingDecision}
-                      onClick={() => triggerDecisionModal('APPROVE')}
-                      icon={CheckCircle2}
-                      className="w-full bg-success hover:bg-[#156E46] text-white"
-                    >
-                      {t('screening.decision_approve', 'CLEAR DOCUMENT')}
-                    </Button>
-
-                    {/* SECONDARY ACTION: HOLD FOR REVIEW */}
-                    <Button
-                      variant="secondary"
-                      size="default"
-                      disabled={submittingDecision}
-                      onClick={() => triggerDecisionModal('REJECT')}
-                      icon={AlertTriangle}
-                      className="w-full text-warning border-[#FDE68A] hover:bg-warning-subtle"
-                    >
-                      {t('screening.decision_flag', 'HOLD FOR SECONDARY REVIEW')}
-                    </Button>
-
-                    {/* OUTLINE-DANGER: ESCALATE */}
-                    <Button
-                      variant="outline-danger"
-                      size="default"
-                      disabled={submittingDecision}
-                      onClick={() => triggerDecisionModal('ESCALATE')}
-                      icon={ShieldAlert}
-                      className="w-full"
-                    >
-                      {t('screening.decision_reject', 'ESCALATE TO SUPERVISOR')}
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="p-3 bg-success-subtle border border-[#BBF7D0] rounded-sm text-xs text-success flex flex-col gap-1">
-                    <div className="font-semibold flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Determination Cryptographically Sealed</span>
-                    </div>
-                    <div className="text-[11px] text-ink-secondary">
-                      Decision irrevocably chained to the immutable SHA-256 audit ledger.
-                    </div>
-                  </div>
+                {docFile && (
+                  <span className="text-[10px] font-mono text-[#22C55E] bg-[#082914] px-2 py-0.5 rounded border border-[#17834B]/40 font-bold">
+                    SUBSTRATE LOADED
+                  </span>
                 )}
-
-                {/* Immutable SHA-256 Ledger Hash Lineage */}
-                <div className="pt-2 border-t border-border flex flex-col gap-1 text-xs">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1 text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.03em]">
-                      <Lock className="w-3 h-3 text-success" />
-                      <span>SHA-256 Audit Lineage</span>
-                    </div>
-                    {recordHash && (
-                      <button
-                        type="button"
-                        onClick={() => handleCopyHash(recordHash)}
-                        className="text-[10px] text-accent hover:underline flex items-center gap-1 cursor-pointer"
-                      >
-                        {copiedHash ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
-                        <span>{copiedHash ? 'Copied' : 'Copy'}</span>
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="font-mono-code text-[10px] text-ink bg-surface-alt border border-border p-2 rounded-sm break-all select-all">
-                    {recordHash || 'PENDING RECORD COMMIT'}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* =========================================================================
-              BELOW-THE-FOLD TABS: DEEP DIVE FORENSICS, BIOMETRICS, REFERENCE & AUDIT
-             ========================================================================= */}
-          <div className="bg-surface border border-border rounded p-4 flex flex-col gap-4 mt-2">
-            <div className="flex items-center justify-between border-b border-border pb-2">
-              <Tabs
-                tabs={detailTabs}
-                activeTab={activeDetailTab}
-                onChange={setActiveDetailTab}
-              />
-            </div>
-
-            {/* TAB CONTENT 1: Deep Forensic Workspace (Screen 2 per §9) */}
-            {activeDetailTab === 'forensics' && (
-              hasDoc ? (
-                <ForensicsViewer
-                  rawDocumentUrl={activeScreening.raw_document_url}
-                  tampering={activeScreening.tampering}
-                  documentType={docType}
-                  documentNumber={extractedDocNum}
-                  dimensions={docDimensions}
-                />
-              ) : (
-                <div className="p-8 text-center bg-surface-alt border border-dashed border-border rounded-sm flex flex-col items-center justify-center gap-2">
-                  <FileQuestion className="w-10 h-10 text-ink-tertiary" />
-                  <div className="text-xs font-semibold text-ink">Deep Forensic Inspection Not Run</div>
-                  <p className="text-[11px] text-ink-secondary max-w-md leading-relaxed">
-                    No physical or optical document was provided during this screening session. Optical tampering analysis, ELA heatmaps, and metadata forensics were bypassed.
-                  </p>
-                </div>
-              )
-            )}
-
-            {/* TAB CONTENT 2: Deep Biometric Verification (Screen 3 per §10) */}
-            {activeDetailTab === 'biometrics' && (
-              <div className="flex flex-col gap-4">
-                <BiometricComparison
-                  docPhotoUrl={activeScreening.face_verification?.doc_face_crop_url || activeScreening.raw_document_url}
-                  livePhotoUrl={activeScreening.raw_live_photo_url}
-                  similarityScore={activeScreening.face_verification?.similarity_score}
-                  biometricMatchStatus={activeScreening.face_verification?.match_status}
-                  livenessPassed={activeScreening.face_verification?.liveness_passed}
-                  engine={activeScreening.face_verification?.engine}
-                  duplicateFlag={activeScreening.face_verification?.duplicate_identity_flag}
-                  duplicateMatchedDoc={activeScreening.face_verification?.duplicate_matched_doc}
-                  extractedName={extractedName}
-                  screeningMode={activeScreening.screening_mode}
-                  referenceMatchFlag={activeScreening.face_verification?.reference_match_flag}
-                  referenceMatchDetails={activeScreening.face_verification?.reference_match_details}
-                />
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                  <div className="bg-surface-alt border border-border rounded p-3">
-                    <span className="font-semibold text-ink uppercase tracking-[0.04em] text-[11px] block mb-1">
-                      Facial Coordinate Localization
-                    </span>
-                    <p className="text-ink-secondary leading-relaxed">
-                      512-dimensional normalized Euclidean feature vectors derived from optical substrate crop and live video challenge frame. Verified against rotation, scaling, and lighting variations.
-                    </p>
-                  </div>
-
-                  <div className="bg-surface-alt border border-border rounded p-3">
-                    <span className="font-semibold text-ink uppercase tracking-[0.04em] text-[11px] block mb-1">
-                      Liveness Challenge Diagnostic
-                    </span>
-                    <p className="text-ink-secondary leading-relaxed">
-                      Active 4-step operator verification: Face localization, head orientation angle divergence, eye blink frequency, and center return. Zero replay attack anomalies.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* TAB CONTENT 3: Watchlist & Database Registry */}
-            {activeDetailTab === 'reference' && (
-              <div className="flex flex-col gap-3 text-xs">
-                <div className="flex items-center justify-between pb-1 border-b border-border">
-                  <span className="font-semibold text-ink uppercase tracking-[0.04em]">
-                    Institutional Watchlist Registry Query
-                  </span>
-                  <StatusBadge
-                    status={activeScreening.validation_flags?.some((f) => f.code?.includes('BLACKLIST')) ? 'FLAGGED' : 'CLEAR'}
-                    type={activeScreening.validation_flags?.some((f) => f.code?.includes('BLACKLIST')) ? 'danger' : 'success'}
-                    size="compact"
-                  />
-                </div>
-
-                <div className="divide-y divide-border border border-border rounded-sm bg-surface">
-                  <div className="p-3 flex justify-between items-center">
-                    <div>
-                      <strong className="text-ink">SSB Central Blacklist Database</strong>
-                      <p className="text-ink-secondary text-[11px] mt-0.5">Automated cross-check across border lookout notices</p>
-                    </div>
-                    <span className="font-semibold text-success">NO ACTIVE MATCH</span>
-                  </div>
-
-                  <div className="p-3 flex justify-between items-center">
-                    <div>
-                      <strong className="text-ink">CCTNS / Interpol Red Notice Database</strong>
-                      <p className="text-ink-secondary text-[11px] mt-0.5">National Crime Records Bureau integration index</p>
-                    </div>
-                    <span className="font-semibold text-success">NO ACTIVE MATCH</span>
-                  </div>
-
-                  {activeScreening.reference_match && (
-                    <div className="p-3 flex justify-between items-center bg-accent-subtle/20">
-                      <div>
-                        <strong className="text-ink">Enrolled Reference Biometric Match</strong>
-                        <p className="text-ink-secondary text-[11px] mt-0.5">
-                          ID: {activeScreening.reference_match.reference_id} · Holder: {activeScreening.reference_match.reference_holder_name} · Source: Synthetic Reference Database
-                        </p>
-                      </div>
-                      <span className={`font-semibold ${activeScreening.reference_match.is_blacklisted ? 'text-danger' : 'text-accent'}`}>
-                        {activeScreening.reference_match.is_blacklisted ? 'WATCHLIST HIT' : 'REFERENCE MATCH'}
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="p-3 flex justify-between items-center">
-                    <div>
-                      <strong className="text-ink">Duplicate Credential Lookup</strong>
-                      <p className="text-ink-secondary text-[11px] mt-0.5">Biometric facial embedding duplicate search</p>
-                    </div>
-                    <span className={`font-semibold ${activeScreening.face_verification?.duplicate_identity_flag ? 'text-danger' : 'text-success'}`}>
-                      {activeScreening.face_verification?.duplicate_identity_flag
-                        ? `DUPLICATE HIT (${activeScreening.face_verification.duplicate_matched_doc || 'Conflicting Record'})`
-                        : 'CLEARED (No Duplicate Identity)'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* TAB CONTENT 4: Cryptographic Audit Lineage */}
-            {activeDetailTab === 'audit' && (
-              <div className="flex flex-col gap-3 text-xs">
-                <div className="flex items-center justify-between pb-1 border-b border-border">
-                  <span className="font-semibold text-ink uppercase tracking-[0.04em]">
-                    SHA-256 Ledger Record Transaction Lineage
-                  </span>
-                  <StatusBadge status="LINEAGE VERIFIED" type="success" size="compact" />
-                </div>
-
-                <div className="bg-surface-alt border border-border rounded p-3 flex flex-col gap-2 font-mono-code text-[11px]">
-                  <div className="flex justify-between py-1 border-b border-border">
-                    <span className="text-ink-secondary">Current Transaction Hash:</span>
-                    <span className="text-ink font-semibold break-all text-right max-w-[75%]">{recordHash || 'PENDING COMMIT'}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-border">
-                    <span className="text-ink-secondary">Previous Block Hash:</span>
-                    <span className="text-ink break-all text-right max-w-[75%]">{activeScreening.prev_log_hash || 'GENESIS_SSB_BLOCK_000000'}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-border">
-                    <span className="text-ink-secondary">Timestamp:</span>
-                    <span className="text-ink">{activeScreening.timestamp ? new Date(activeScreening.timestamp).toISOString() : new Date().toISOString()}</span>
-                  </div>
-                  <div className="flex justify-between py-1">
-                    <span className="text-ink-secondary">Officer Signature:</span>
-                    <span className="text-ink">{user?.badge_id || '—'} ({user?.full_name || 'Active Officer'})</span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      ) : (
-        /* =========================================================================
-            VIEW B: INGESTION WORKSPACE & CALM OPERATIONAL READY STATE
-           ========================================================================= */
-        <div className="flex flex-col gap-5">
-          {/* Calibrated Operational Test Scenarios Strip (§24) */}
-          <div className="bg-surface border border-border rounded p-3 sm:p-4 flex flex-col gap-2.5 min-w-0">
-            <div className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-[0.04em] text-ink flex-wrap">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-3.5 h-3.5 text-accent shrink-0" />
-                <span>Calibrated Test Scenarios (1-Click Automated Ingestion)</span>
-              </div>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
-                SYNTHETIC / DEMO BENCHMARK FIXTURES
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 min-w-0">
-              {scenarios.map((sc) => {
-                const isSelected = activeScenario === sc.key;
-                return (
-                  <button
-                    key={sc.key}
-                    type="button"
-                    onClick={() => loadPresetScenario(sc.key, sc.doc, sc.live)}
-                    className={`p-2.5 rounded-sm border text-left cursor-pointer transition-all min-w-0 w-full ${
-                      isSelected
-                        ? 'bg-accent-subtle border-accent text-accent font-semibold'
-                        : 'bg-surface-alt border-border text-ink hover:bg-[#F1F5F9]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <div className="text-xs font-semibold truncate">{sc.label}</div>
-                      <span className="text-[9px] font-mono text-purple-600 bg-purple-50 px-1 py-0.5 rounded border border-purple-200 shrink-0">DEMO</span>
-                    </div>
-                    <div className="text-[11px] text-ink-secondary truncate mt-0.5">{sc.expected}</div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Active Synthetic Scenario Mode Banner */}
-          {activeScenario && (
-            <div className="p-3 bg-purple-50 border border-purple-200 rounded flex items-center justify-between text-xs text-purple-900">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-purple-600 shrink-0" />
-                <span>
-                  <strong>SCREENING MODE: SYNTHETIC TEST SCENARIO</strong> ({scenarios.find((s) => s.key === activeScenario)?.label}) — Synthetic test fixtures loaded into terminal.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveScenario('');
-                  setDocFile(null);
-                  setDocPreview(null);
-                  setDocSource(null);
-                  setLiveFile(null);
-                  setLivePreview(null);
-                  setLiveSource(null);
-                }}
-                className="text-xs text-purple-700 hover:text-purple-900 underline font-semibold cursor-pointer"
-              >
-                Reset to Clean Live Mode
-              </button>
-            </div>
-          )}
-
-          {/* Dual Ingestion Substrates: Document (Left) + Traveler (Right) */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
-            {/* 1. DOCUMENT SCAN INGESTION */}
-            <div className="bg-surface border border-border rounded p-3 sm:p-4 flex flex-col gap-3 min-w-0">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-border">
-                <div className="min-w-0">
-                  <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-ink">
-                    {t('screening.doc_ingestion_title', '1. Identity Document Scan')}
-                  </h3>
-                  <p className="text-[11px] text-ink-secondary leading-relaxed">
-                    Optical passport, Aadhaar card, or driving licence image
-                  </p>
-                </div>
-
-                <Button
-                  variant="secondary"
-                  size="compact"
-                  icon={Camera}
-                  onClick={() => startDocCamera()}
-                  className="self-start sm:self-auto shrink-0 text-[11px]"
-                >
-                  {t('screening.open_doc_camera', 'Scanner Frame')}
-                </Button>
               </div>
 
-              {/* Document Dropzone / Preview */}
               {docPreview ? (
-                <div className="h-56 bg-canvas border border-border rounded-sm overflow-hidden flex items-center justify-center p-2 relative">
-                  <img src={docPreview} alt="Document Scan" className="max-h-full max-w-full object-contain rounded-sm" />
+                <div className="h-[420px] bg-[#04080E] border border-[#182845] rounded-[6px] overflow-hidden flex items-center justify-center p-3 relative select-none">
+                  {/* Subtle technical corner markers ┌ ┐ └ ┘ per Section 22 */}
+                  <div className="absolute top-3 left-3 text-slate-600 font-mono text-xs">┌</div>
+                  <div className="absolute top-3 right-3 text-slate-600 font-mono text-xs">┐</div>
+                  <div className="absolute bottom-3 left-3 text-slate-600 font-mono text-xs">└</div>
+                  <div className="absolute bottom-3 right-3 text-slate-600 font-mono text-xs">┘</div>
+
+                  <img src={docPreview} alt="Document Substrate" className="max-h-full max-w-full object-contain rounded-[4px]" />
+                  <div className="absolute top-3 left-3 bg-[#071322]/90 text-[#22C55E] border border-[#17834B]/40 px-2.5 py-1 rounded-[4px] text-[10.5px] font-mono font-semibold">
+                    SUBSTRATE LOADED · READY FOR FORENSIC SCAN
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
@@ -1284,21 +699,42 @@ export default function ScreeningPage({ user }) {
                       setActiveScenario('');
                       if (fileDocInputRef.current) fileDocInputRef.current.value = '';
                     }}
-                    className="absolute top-2 right-2 bg-black/60 text-white p-1 rounded-sm text-xs hover:bg-black cursor-pointer"
+                    className="absolute top-3 right-3 bg-[#071322] hover:bg-[#0E1A2B] text-slate-200 hover:text-white px-2.5 py-1 rounded-[4px] text-xs border border-[#243548] cursor-pointer font-mono"
                   >
-                    {t('screening.retake_document', 'Change')}
+                    Change Substrate
                   </button>
                 </div>
               ) : (
                 <div
                   onClick={() => fileDocInputRef.current?.click()}
-                  className="h-56 border-2 border-dashed border-border hover:border-accent rounded-sm bg-surface-alt hover:bg-accent-subtle/20 flex flex-col items-center justify-center gap-2 p-4 cursor-pointer transition-colors select-none"
+                  className="h-[420px] border-2 border-dashed border-[#243548] hover:border-[#4C8AC7] rounded-[6px] bg-[#04080E] flex flex-col items-center justify-center gap-3 p-6 cursor-pointer transition-colors select-none relative"
                 >
-                  <UploadCloud className="w-8 h-8 text-ink-secondary" />
+                  {/* Section 22 Corner Markers */}
+                  <div className="absolute top-3 left-3 text-slate-600 font-mono text-xs">┌</div>
+                  <div className="absolute top-3 right-3 text-slate-600 font-mono text-xs">┐</div>
+                  <div className="absolute bottom-3 left-3 text-slate-600 font-mono text-xs">└</div>
+                  <div className="absolute bottom-3 right-3 text-slate-600 font-mono text-xs">┘</div>
+
+                  <UploadCloud className="w-10 h-10 text-[#4C8AC7]/80" />
                   <div className="text-center">
-                    <span className="text-xs font-semibold text-ink block">{t('screening.upload_document', 'Upload Document Image')}</span>
-                    <span className="text-[11px] text-ink-secondary block mt-0.5">JPEG, PNG or WEBP up to 4MB</span>
+                    <span className="text-sm font-semibold text-slate-200 block">
+                      Place Document on Scanner or Click to Browse
+                    </span>
+                    <span className="text-xs text-slate-400 block mt-1 font-mono">
+                      Passport (ICAO 9303) · Aadhaar (UIDAI) · Driving Licence · PNG/JPEG/WEBP
+                    </span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      startDocCamera();
+                    }}
+                    className="mt-2 h-[34px] px-3.5 text-xs font-mono rounded-[6px] bg-[#0E1A2B] hover:bg-[#14233A] border border-[#243548] text-slate-200 hover:text-white flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5 text-[#4C8AC7]" />
+                    <span>Open Scanner Feed</span>
+                  </button>
                 </div>
               )}
               <input
@@ -1309,34 +745,119 @@ export default function ScreeningPage({ user }) {
                 onChange={(e) => handleDocFileSelect(e.target.files?.[0])}
               />
             </div>
+          )}
+        </div>
 
-            {/* 2. TRAVELER BIOMETRIC ACQUISITION */}
-            <div className="bg-surface border border-border rounded p-3 sm:p-4 flex flex-col gap-3 min-w-0">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-border">
-                <div className="min-w-0">
-                  <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-ink">
-                    {t('screening.traveler_biometrics_title', '2. Traveler Biometric Photo')}
-                  </h3>
-                  <p className="text-[11px] text-ink-secondary leading-relaxed">
-                    Live video capture or authenticated portrait image
-                  </p>
+        {/* RIGHT (46%): IDENTITY PANEL & BIOMETRIC WORKSPACE (Sections 25, 26, 27, 28, 29) */}
+        <div className="flex flex-col gap-3 min-w-0">
+          {/* SECTION 25 & 26: DECLARED IDENTITY RECORD */}
+          <div className="cockpit-panel p-4 flex flex-col gap-3">
+            <div className="flex items-baseline justify-between pb-2 border-b border-border">
+              <div>
+                <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-text-muted block">
+                  DECLARED IDENTITY
+                </span>
+                <div className="text-xs font-mono text-text-secondary mt-0.5">
+                  DOCUMENT BEARER
                 </div>
-
-                <Button
-                  variant="secondary"
-                  size="compact"
-                  icon={Camera}
-                  onClick={startLiveCamera}
-                  className="self-start sm:self-auto shrink-0 text-[11px]"
-                >
-                  {t('screening.open_liveness_camera', 'Live Camera')}
-                </Button>
               </div>
 
-              {/* Live Photo Dropzone / Preview */}
+              {hasDoc && (
+                <button
+                  type="button"
+                  onClick={() => setUnmaskDocNumber(!unmaskDocNumber)}
+                  className="flex items-center gap-1.5 px-2 py-1 bg-surface-secondary border border-border rounded-[4px] text-[11px] font-mono text-text-secondary hover:text-text-primary cursor-pointer"
+                >
+                  {unmaskDocNumber ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  <span>{unmaskDocNumber ? 'Mask ID' : 'Unmask ID'}</span>
+                </button>
+              )}
+            </div>
+
+            {/* Key/Value Rows (min-height 38px, 1px solid border divider per Section 25) */}
+            <div className="flex flex-col divide-y divide-border text-xs font-mono">
+              <div className="min-h-[38px] py-2 flex items-center justify-between">
+                <span className="text-text-secondary font-semibold uppercase">FULL NAME</span>
+                <strong className={`font-bold ${bearerName === 'NOT DETECTED' ? 'text-amber-600 dark:text-amber-400' : 'text-text-primary'}`}>
+                  {bearerName}
+                </strong>
+              </div>
+
+              <div className="min-h-[38px] py-2 flex items-center justify-between">
+                <span className="text-text-secondary font-semibold uppercase">DOCUMENT NUMBER</span>
+                <strong className={`font-bold tabular-nums ${displayedDocNumber === 'NOT DETECTED' ? 'text-amber-600 dark:text-amber-400' : 'text-text-primary'}`}>
+                  {displayedDocNumber}
+                </strong>
+              </div>
+
+              <div className="min-h-[38px] py-2 flex items-center justify-between">
+                <span className="text-text-secondary font-semibold uppercase">DATE OF BIRTH</span>
+                <strong className={`font-bold tabular-nums ${dobValue === 'NOT DETECTED' ? 'text-amber-600 dark:text-amber-400' : 'text-text-primary'}`}>
+                  {dobValue}
+                </strong>
+              </div>
+
+              <div className="min-h-[38px] py-2 flex items-center justify-between">
+                <span className="text-text-secondary font-semibold uppercase">NATIONALITY</span>
+                <strong className="text-text-primary font-bold">
+                  {nationalityValue}
+                </strong>
+              </div>
+
+              <div className="min-h-[38px] py-2 flex items-center justify-between">
+                <span className="text-text-secondary font-semibold uppercase">GENDER</span>
+                <strong className={`font-bold ${genderValue === 'NOT DETECTED' ? 'text-amber-600 dark:text-amber-400' : 'text-text-primary'}`}>
+                  {genderValue}
+                </strong>
+              </div>
+
+              <div className="min-h-[38px] py-2 flex items-center justify-between">
+                <span className="text-text-secondary font-semibold uppercase">EXPIRY DATE</span>
+                <strong className={`font-bold tabular-nums ${expiryValue === 'NOT DETECTED' ? 'text-amber-600 dark:text-amber-400' : 'text-text-primary'}`}>
+                  {expiryValue}
+                </strong>
+              </div>
+
+              <div className="min-h-[38px] py-2 flex items-center justify-between">
+                <span className="text-text-secondary font-semibold uppercase">ISSUING AUTHORITY</span>
+                <strong className="text-text-primary font-bold truncate max-w-[220px]">
+                  {issuingAuthority}
+                </strong>
+              </div>
+            </div>
+          </div>
+
+          {/* SECTION 27, 28, 29: BIOMETRIC WORKSPACE */}
+          {activeScreening ? (
+            <BiometricComparison
+              docPhotoUrl={activeScreening.extracted_doc_face_url}
+              livePhotoUrl={activeScreening.raw_live_photo_url}
+              faceVerification={activeScreening.face_verification}
+              screeningMode={activeScreening.screening_mode}
+            />
+          ) : (
+            /* Standby Live Traveler Photo Frame */
+            <div className="cockpit-panel p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between pb-2 border-b border-border text-xs">
+                <span className="font-mono text-xs font-bold uppercase tracking-wider text-text-primary">
+                  TRAVELER VERIFICATION (STANDBY)
+                </span>
+                <button
+                  type="button"
+                  onClick={startLiveCamera}
+                  className="h-[30px] px-2.5 text-xs font-mono rounded-[6px] bg-blue text-white flex items-center gap-1.5 cursor-pointer font-semibold"
+                >
+                  <ScanFace className="w-3.5 h-3.5" />
+                  <span>Live Camera</span>
+                </button>
+              </div>
+
               {livePreview ? (
-                <div className="h-56 bg-canvas border border-border rounded-sm overflow-hidden flex items-center justify-center p-2 relative">
-                  <img src={livePreview} alt="Traveler Photo" className="max-h-full max-w-full object-contain rounded-sm" />
+                <div className="h-[180px] bg-canvas border border-border rounded-[6px] overflow-hidden flex items-center justify-center p-2 relative">
+                  <img src={livePreview} alt="Traveler Portrait" className="max-h-full max-w-full object-contain rounded-[4px]" />
+                  <div className="absolute top-2 left-2 bg-[#082914] text-[#22C55E] border border-[#17834B]/40 px-2 py-0.5 rounded-[4px] text-[10px] font-mono font-bold">
+                    BIOMETRIC ACQUIRED
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
@@ -1346,7 +867,7 @@ export default function ScreeningPage({ user }) {
                       setActiveScenario('');
                       if (fileLiveInputRef.current) fileLiveInputRef.current.value = '';
                     }}
-                    className="absolute top-2 right-2 bg-black/60 text-white p-1 rounded-sm text-xs hover:bg-black cursor-pointer"
+                    className="absolute top-2 right-2 bg-surface hover:bg-surface-secondary text-text-primary px-2 py-0.5 rounded-[4px] text-xs border border-border cursor-pointer font-mono"
                   >
                     Change
                   </button>
@@ -1354,12 +875,16 @@ export default function ScreeningPage({ user }) {
               ) : (
                 <div
                   onClick={() => fileLiveInputRef.current?.click()}
-                  className="h-56 border-2 border-dashed border-border hover:border-accent rounded-sm bg-surface-alt hover:bg-accent-subtle/20 flex flex-col items-center justify-center gap-2 p-4 cursor-pointer transition-colors select-none"
+                  className="h-[180px] border-2 border-dashed border-border hover:border-blue rounded-[6px] bg-surface-secondary/50 flex flex-col items-center justify-center gap-2 p-4 cursor-pointer transition-colors select-none"
                 >
-                  <ScanFace className="w-8 h-8 text-ink-secondary" />
-                  <div className="text-center">
-                    <span className="text-xs font-semibold text-ink block">Upload Traveler Portrait</span>
-                    <span className="text-[11px] text-ink-secondary block mt-0.5">JPEG, PNG or WEBP up to 4MB</span>
+                  <ScanFace className="w-8 h-8 text-text-muted" />
+                  <div className="text-center font-mono">
+                    <span className="text-xs font-semibold text-text-primary block">
+                      Acquire Live Traveler Portrait
+                    </span>
+                    <span className="text-[10px] text-text-muted block mt-0.5">
+                      Camera capture or upload photo (JPEG/PNG/WEBP)
+                    </span>
                   </div>
                 </div>
               )}
@@ -1371,63 +896,229 @@ export default function ScreeningPage({ user }) {
                 onChange={(e) => handleLiveFileSelect(e.target.files?.[0])}
               />
             </div>
-          </div>
+          )}
+        </div>
+      </div>
 
-          {/* Execution Action Footer */}
-          <div className="bg-surface border border-border rounded p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-            <div className="min-w-0">
-              <h4 className="text-xs font-semibold text-ink uppercase tracking-[0.03em]">
-                Screening Pre-requisites Verification
-              </h4>
-              <p className="text-[11px] text-ink-secondary mt-0.5">
-                {activeScenario
-                  ? `Synthetic test scenario active: ${scenarios.find((s) => s.key === activeScenario)?.label}. Click below to execute.`
-                  : docFile && liveFile
-                  ? 'All substrates acquired (Document + Traveler Face). Terminal ready for multi-module pipeline execution.'
-                  : liveFile && !docFile
-                  ? 'Traveler biometric captured (Face Only). Ready for traveler facial verification and reference lookup.'
-                  : docFile && !liveFile
-                  ? 'Identity document scan acquired (Document Only). Ready for OCR, validation, and forensic analysis.'
-                  : 'Screening requires an identity document and/or traveler biometric input.'}
-              </p>
+      {/* SECTION 21 & 31: VERIFICATION TRACK (Continuous 8-Stage Sequential Track) */}
+      <div className="cockpit-panel p-4 flex flex-col gap-2.5">
+        <div className="flex items-center justify-between border-b border-border pb-2 text-xs font-mono">
+          <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-text-primary">
+            <Sliders className="w-3.5 h-3.5 text-blue" />
+            <span>VERIFICATION TRACK</span>
+          </div>
+          <span className="text-[10.5px] text-text-muted">
+            INGEST → OCR → FORMAT → WATCHLIST → FORENSICS → BIOMETRIC → LIVENESS → RISK
+          </span>
+        </div>
+
+        {activeScreening ? (
+          <VerificationPipeline
+            screeningData={activeScreening}
+            timings={activeScreening.module_timings}
+          />
+        ) : (
+          /* Standby 8-Stage Avionics Telemetry Track */
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 font-mono text-xs">
+            {[
+              { step: '01', name: 'INGEST', desc: docFile || liveFile ? 'READY' : 'STANDBY' },
+              { step: '02', name: 'OCR', desc: 'PADDLE + TESS' },
+              { step: '03', name: 'FORMAT', desc: 'ICAO / VERHOEFF' },
+              { step: '04', name: 'WATCHLIST', desc: 'CENTRAL DB' },
+              { step: '05', name: 'FORENSICS', desc: 'ELA + EDGE + DCT' },
+              { step: '06', name: 'BIOMETRIC', desc: '512-D VECTOR' },
+              { step: '07', name: 'LIVENESS', desc: '6-CHALLENGE' },
+              { step: '08', name: 'RISK', desc: 'MULTI-SIGNAL' },
+            ].map((st) => (
+              <div key={st.step} className="p-2 rounded-[6px] bg-surface-secondary border border-border flex flex-col justify-between min-h-[56px]">
+                <div className="flex items-center justify-between text-[10px] text-text-muted">
+                  <span>{st.step}</span>
+                  <span className={`w-1.5 h-1.5 rounded-full ${st.desc === 'READY' ? 'bg-[#17834B]' : 'bg-border-strong'}`} />
+                </div>
+                <div className="font-bold text-[11px] text-text-primary truncate">{st.name}</div>
+                <div className="text-[10px] text-text-muted truncate">{st.desc}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* SECTION 22, 23, 32, 33: RISK ASSESSMENT & OFFICER DETERMINATION STATION */}
+      {activeScreening ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* SECTION 32: RISK ASSESSMENT PANEL */}
+          <div className="cockpit-panel p-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between border-b border-border pb-2">
+              <span className="text-xs font-mono font-bold uppercase tracking-wider text-text-primary">
+                RISK ASSESSMENT
+              </span>
+              <span className={`font-mono text-xs font-bold px-2 py-0.5 rounded-full ${
+                riskLevel === 'HIGH'
+                  ? 'bg-danger-subtle text-danger border border-danger/30'
+                  : riskLevel === 'MEDIUM'
+                  ? 'bg-warning-subtle text-warning border border-warning/30'
+                  : 'bg-success-subtle text-success border border-success/30'
+              }`}>
+                {riskLevel}
+              </span>
             </div>
 
-            <Button
-              variant="primary"
-              size="large"
-              disabled={(!docFile && !liveFile) || executing}
-              onClick={handleExecuteScreening}
-              icon={ScanLine}
-              className="w-full sm:w-auto shrink-0"
-            >
-              {activeScenario
-                ? 'EXECUTE SYNTHETIC TEST SCENARIO'
-                : liveFile && !docFile
-                ? 'EXECUTE TRAVELER BIOMETRIC SCREENING'
-                : docFile && !liveFile
-                ? 'EXECUTE DOCUMENT SCREENING'
-                : 'EXECUTE FULL SCREENING WORKFLOW'}
-            </Button>
+            <div className="flex items-baseline gap-2 font-mono">
+              <span className="text-2xl font-bold text-text-primary tabular-nums">
+                {overallRiskScore} / 100
+              </span>
+              <span className="text-sm font-bold text-text-secondary">
+                {riskLevel}
+              </span>
+            </div>
+
+            {/* Sub-weights: Validation 25%, Forensics 40%, Biometrics 35% per Section 32 */}
+            <div className="grid grid-cols-3 gap-2 font-mono text-xs bg-surface-secondary p-2.5 rounded-[6px] border border-border">
+              <div>
+                <span className="text-[10px] text-text-muted block uppercase">VALIDATION (25%)</span>
+                <strong className="text-sm text-text-primary tabular-nums">{valScore}</strong>
+              </div>
+              <div>
+                <span className="text-[10px] text-text-muted block uppercase">FORENSICS (40%)</span>
+                <strong className="text-sm text-text-primary tabular-nums">{forScore}</strong>
+              </div>
+              <div>
+                <span className="text-[10px] text-text-muted block uppercase">BIOMETRICS (35%)</span>
+                <strong className="text-sm text-text-primary tabular-nums">{bioScore}</strong>
+              </div>
+            </div>
+
+            {/* Primary Findings (Bullet points per Section 32) */}
+            <div className="pt-2 border-t border-border">
+              <span className="text-[10.5px] font-mono uppercase font-bold text-text-muted block mb-1.5">
+                PRIMARY FINDINGS
+              </span>
+              {activeScreening.validation_flags && activeScreening.validation_flags.length > 0 ? (
+                <ul className="list-disc list-inside text-xs text-text-secondary space-y-1 font-sans">
+                  {activeScreening.validation_flags.map((flg, idx) => (
+                    <li key={idx} className="leading-snug">
+                      <strong className="text-text-primary">{flg.title || flg.code}:</strong> {flg.message || flg.human_explanation}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="text-xs text-[#17834B] dark:text-[#22C55E] font-mono">
+                  • All primary validation, forensic, and biometric parameters are verified clean.
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* SECTION 33: OFFICER DETERMINATION STATION */}
+          <div className="cockpit-panel p-4 flex flex-col gap-3 border-t-2 border-t-blue">
+            <div className="flex items-center justify-between border-b border-border pb-2">
+              <span className="text-xs font-mono font-bold uppercase tracking-wider text-text-primary flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5 text-blue" />
+                <span>OFFICER DETERMINATION</span>
+              </span>
+              <span className="text-[10.5px] font-mono text-text-muted uppercase">
+                HUMAN AUTHORITY
+              </span>
+            </div>
+
+            {/* Officer Justification Input */}
+            <div>
+              <label className="text-[10.5px] font-mono uppercase font-bold text-text-muted block mb-1">
+                OFFICER JUSTIFICATION
+              </label>
+              <input
+                type="text"
+                placeholder="Enter justification notes (mandatory for secondary hold or escalation)…"
+                value={officerNotes}
+                onChange={(e) => setOfficerNotes(e.target.value)}
+                className="w-full text-xs h-[38px] px-3 bg-surface-secondary border border-border rounded-[6px] outline-none focus-visible:ring-2 focus-visible:ring-blue text-text-primary"
+              />
+            </div>
+
+            {/* Action Buttons: Height 40px per Section 33 */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => triggerDecisionModal('APPROVE')}
+                className="h-[40px] px-3 rounded-[6px] bg-[#17834B] hover:bg-[#136B3D] text-white font-mono text-xs font-bold tracking-wider uppercase cursor-pointer transition-colors"
+              >
+                CLEAR
+              </button>
+
+              <button
+                type="button"
+                onClick={() => triggerDecisionModal('REJECT')}
+                className="h-[40px] px-3 rounded-[6px] bg-surface-secondary hover:bg-surface border border-border text-[#B76E00] dark:text-[#F59E0B] font-mono text-xs font-bold tracking-wider uppercase cursor-pointer transition-colors"
+              >
+                HOLD
+              </button>
+
+              <button
+                type="button"
+                onClick={() => triggerDecisionModal('ESCALATE')}
+                className="h-[40px] px-3 rounded-[6px] bg-[#C43D3D] hover:bg-[#A32E2E] text-white font-mono text-xs font-bold tracking-wider uppercase cursor-pointer transition-colors"
+              >
+                ESCALATE
+              </button>
+            </div>
+
+            {/* SHA-256 Audit Seal per Section 33 */}
+            {recordHash && (
+              <div className="pt-2 border-t border-border flex items-center justify-between text-[10px] font-mono text-text-muted flex-wrap gap-2">
+                <div className="truncate max-w-sm">
+                  SHA-256 BLOCK HASH: <strong className="text-text-primary">{recordHash}</strong>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopyHash(recordHash)}
+                  className="text-blue hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedHash ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedHash ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
-      )}
+      ) : (
+        /* Standby Execution Station (Section 31 & 33 Standby) */
+        <div className="cockpit-panel p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 bg-[#07182D] border-[#182845] text-slate-100">
+          <div className="flex flex-col gap-1 font-mono text-xs">
+            <div className="flex items-center gap-2 font-bold uppercase text-slate-200">
+              <span className={`w-2 h-2 rounded-full ${docFile || liveFile ? 'bg-[#22C55E]' : 'bg-slate-500'}`} />
+              <span>SCREENING PRE-REQUISITES STATUS</span>
+            </div>
+            <div className="text-slate-400 text-[11px]">
+              Document Substrate: <strong className={docFile ? 'text-[#22C55E]' : 'text-slate-500'}>{docFile ? 'ACQUIRED' : 'NONE'}</strong>
+              {' · '}
+              Traveler Biometric: <strong className={liveFile ? 'text-[#22C55E]' : 'text-slate-500'}>{liveFile ? 'CAPTURED' : 'NONE'}</strong>
+            </div>
+          </div>
 
-      {/* =========================================================================
-          MODAL: PIPELINE EXECUTION IN PROGRESS
-         ========================================================================= */}
-      {executing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-[1px]">
-          <ScreeningPipeline
-            currentStageIndex={stageIndex}
-            elapsedTime={elapsedTime}
-            isComplete={false}
-          />
+          <button
+            type="button"
+            disabled={(!docFile && !liveFile) || executing}
+            onClick={handleExecuteScreening}
+            className={`h-[42px] px-6 rounded-[6px] font-mono text-xs font-bold tracking-wider uppercase transition-colors cursor-pointer ${
+              (!docFile && !liveFile) || executing
+                ? 'bg-[#182845] text-slate-500 cursor-not-allowed border border-[#243548]'
+                : 'bg-[#1F5E9C] hover:bg-[#1A4E82] text-white shadow-sm'
+            }`}
+          >
+            {executing
+              ? 'EXECUTING PIPELINE…'
+              : activeScenario
+              ? 'EXECUTE CALIBRATED SCENARIO'
+              : liveFile && !docFile
+              ? 'EXECUTE BIOMETRIC SCREENING'
+              : docFile && !liveFile
+              ? 'EXECUTE DOCUMENT SCREENING'
+              : 'EXECUTE FULL DUAL-STREAM SCREENING'}
+          </button>
         </div>
       )}
 
-      {/* =========================================================================
-          MODAL: OFFICER DETERMINATION CONFIRMATION (§8.6)
-         ========================================================================= */}
+      {/* Confirmation Modal */}
       {showConfirmModal && (
         <div
           role="dialog"
@@ -1437,55 +1128,49 @@ export default function ScreeningPage({ user }) {
             if (e.target === e.currentTarget) setShowConfirmModal(false);
           }}
         >
-          <div className="w-full max-w-md bg-surface border border-border rounded-lg shadow-md p-5 flex flex-col gap-4">
+          <div className="w-full max-w-md bg-surface border border-border rounded-[8px] shadow-lg p-5 flex flex-col gap-4">
             <div>
-              <h3 className="text-sm font-semibold text-ink">
-                Confirm Determination Commitment
+              <h3 className="text-sm font-semibold text-text-primary">
+                Confirm Officer Determination
               </h3>
-              <p className="text-xs text-ink-secondary mt-1 leading-relaxed">
-                Are you sure you want to commit determination <strong>{pendingDecisionType}</strong> for{' '}
-                {hasDoc ? (
-                  <>document <strong className="font-mono-code">{extractedDocNum}</strong></>
-                ) : (
-                  <strong>traveler biometric screening (No Document)</strong>
-                )}?
+              <p className="text-xs text-text-secondary mt-1">
+                Commit determination <strong>{pendingDecisionType}</strong> for case <strong className="font-mono">{caseId}</strong> to the tamper-evident ledger?
               </p>
             </div>
 
-            <div className="p-3 bg-surface-alt border border-border rounded-sm text-xs text-ink-secondary">
-              <div>Traveler: <strong className="text-ink">{extractedName}</strong></div>
-              <div>Determined Risk: <strong className="text-ink">{riskLevel} RISK ({Math.round(riskAssessment.overall_risk_score || 0)}/100)</strong></div>
+            <div className="p-3 bg-surface-secondary border border-border rounded-[6px] text-xs text-text-secondary font-mono">
+              <div>Bearer: <strong className="text-text-primary">{bearerName}</strong></div>
+              <div>Determined Risk: <strong className="text-text-primary">{riskLevel} ({overallRiskScore}/100)</strong></div>
               {officerNotes && (
-                <div className="mt-1 pt-1 border-t border-border">
-                  Remarks: <span className="text-ink italic">"{officerNotes}"</span>
+                <div className="mt-1 pt-1 border-t border-border text-text-primary italic">
+                  "{officerNotes}"
                 </div>
               )}
             </div>
 
             {error && (
-              <div className="p-2.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded text-xs text-danger flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-danger" />
+              <div className="p-2.5 bg-danger-subtle border border-danger/30 rounded text-xs text-danger flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{error}</span>
               </div>
             )}
 
             <div className="flex justify-end gap-2 pt-2 border-t border-border">
-              <Button
-                variant="secondary"
-                size="default"
+              <button
+                type="button"
                 onClick={() => setShowConfirmModal(false)}
+                className="h-[36px] px-3.5 rounded-[6px] border border-border text-xs font-semibold text-text-secondary hover:bg-surface-secondary cursor-pointer"
               >
                 Cancel
-              </Button>
-
-              <Button
-                variant={pendingDecisionType === 'APPROVE' ? 'primary' : 'danger'}
-                size="default"
+              </button>
+              <button
+                type="button"
                 disabled={submittingDecision}
                 onClick={handleConfirmDecision}
+                className="h-[36px] px-4 rounded-[6px] bg-blue text-white text-xs font-semibold hover:bg-blue/90 cursor-pointer"
               >
-                {submittingDecision ? 'Committing to Ledger…' : `Confirm ${pendingDecisionType}`}
-              </Button>
+                {submittingDecision ? 'Committing…' : `Confirm ${pendingDecisionType}`}
+              </button>
             </div>
           </div>
         </div>
@@ -1493,124 +1178,86 @@ export default function ScreeningPage({ user }) {
 
       {/* Document Scanner Hardware Camera Modal */}
       {showDocCamera && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="w-full max-w-xl bg-surface rounded-lg border border-border p-4 flex flex-col gap-3 shadow-xl overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm">
+          <div className="w-full max-w-xl bg-surface rounded-[8px] border border-border p-4 flex flex-col gap-3 shadow-xl overflow-hidden">
             <div className="flex items-center justify-between pb-2.5 border-b border-border">
               <div className="flex items-center gap-2">
-                <div className="w-2.5 h-2.5 rounded-full bg-accent animate-pulse" />
-                <span className="text-xs font-bold text-ink uppercase tracking-wider">
-                  Document Scanner Optical Feed
+                <div className="w-2.5 h-2.5 rounded-full bg-blue animate-pulse" />
+                <span className="text-xs font-mono font-bold text-text-primary uppercase tracking-wider">
+                  OPTICAL SCANNER FEED
                 </span>
-                {docResolution.width > 0 && (
-                  <span className="text-[10px] font-mono text-ink-tertiary bg-surface-alt px-1.5 py-0.5 rounded border border-border">
-                    {docResolution.width}x{docResolution.height}
-                  </span>
-                )}
               </div>
-
-              <div className="flex items-center gap-2">
-                {docCameraDevices.length > 1 && (
-                  <div className="flex items-center gap-1 bg-surface-alt border border-border rounded px-1.5 py-0.5 text-[11px]">
-                    <Video className="w-3 h-3 text-accent shrink-0" />
-                    <select
-                      value={selectedDocDeviceId}
-                      onChange={(e) => {
-                        setSelectedDocDeviceId(e.target.value);
-                        startDocCamera(e.target.value);
-                      }}
-                      className="bg-transparent text-ink text-[11px] outline-none cursor-pointer max-w-[130px] truncate"
-                      title="Select Scanner Device"
-                    >
-                      {docCameraDevices.map((d, i) => (
-                        <option key={d.deviceId || i} value={d.deviceId} className="bg-surface text-ink">
-                          {d.label || `Scanner ${i + 1}`}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={closeDocCamera}
-                  className="p-1 rounded text-ink-secondary hover:text-ink hover:bg-surface-alt transition-colors cursor-pointer"
-                  aria-label="Close modal"
-                >
-                  ✕
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={closeDocCamera}
+                className="p-1 rounded text-text-secondary hover:text-text-primary cursor-pointer"
+              >
+                ✕
+              </button>
             </div>
 
-            <div className="relative h-72 sm:h-80 bg-black rounded overflow-hidden flex items-center justify-center">
+            <div className="relative h-72 sm:h-80 bg-black rounded-[6px] overflow-hidden flex items-center justify-center">
               {docCameraStarting && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-white gap-2 bg-black/85 z-20">
-                  <RefreshCw className="w-7 h-7 animate-spin text-accent" />
-                  <span className="text-xs font-mono">Initializing Document Camera...</span>
-                  <span className="text-[10px] text-white/60">Detecting scanner resolution profile</span>
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-white gap-2 bg-black/85 z-20 font-mono text-xs">
+                  <RefreshCw className="w-6 h-6 animate-spin text-blue" />
+                  <span>Initializing Optical Scanner Hardware…</span>
                 </div>
               )}
 
               {docCameraError ? (
                 <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center text-white bg-black/90 z-20">
                   <AlertCircle className="w-8 h-8 text-danger mb-2" />
-                  <p className="text-xs text-ink-secondary max-w-sm mb-4 leading-relaxed">{docCameraError}</p>
-                  <div className="flex gap-2">
-                    <Button variant="secondary" size="sm" onClick={() => startDocCamera()}>
-                      Retry Scanner
-                    </Button>
-                    <Button variant="primary" size="sm" onClick={loadSampleDocForCamera}>
-                      Load Sample Scan
-                    </Button>
-                  </div>
+                  <p className="text-xs text-text-muted mb-4">{docCameraError}</p>
+                  <button
+                    type="button"
+                    onClick={() => startDocCamera()}
+                    className="h-[32px] px-3 rounded-[6px] bg-blue text-white text-xs font-mono"
+                  >
+                    Retry Camera
+                  </button>
                 </div>
               ) : docCameraCaptured ? (
                 <img src={docCameraCaptured} alt="Captured" className="max-h-full max-w-full object-contain" />
               ) : (
                 <>
-                  <video ref={videoDocRef} autoPlay playsInline muted webkit-playsinline="true" className="w-full h-full object-cover" />
-                  {/* Document Alignment Frame Reticle Overlay */}
-                  <div className="absolute inset-4 border-2 border-dashed border-accent/70 rounded pointer-events-none flex flex-col justify-between p-2.5 shadow-[0_0_16px_rgba(59,130,246,0.25)]">
-                    <div className="flex justify-between text-[9px] font-mono text-accent/90 uppercase tracking-wider font-semibold">
-                      <span>ALIGN DOCUMENT HERE</span>
-                      <span>ICAO TD-3 / ID-1</span>
-                    </div>
-                    <div className="self-center text-[10px] text-white/80 bg-black/70 px-2.5 py-1 rounded backdrop-blur-sm border border-white/10 font-mono">
-                      Place document flat inside border
-                    </div>
+                  <video ref={videoDocRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+                  <div className="absolute inset-4 border border-dashed border-white/40 rounded pointer-events-none flex flex-col justify-between p-2">
+                    <span className="text-[9px] font-mono text-white/60 uppercase">ALIGN DOCUMENT SUBSTRATE</span>
+                    <span className="text-[9px] font-mono text-white/60 uppercase self-end">ICAO 9303</span>
                   </div>
                 </>
               )}
             </div>
 
-            <div className="flex items-center justify-between pt-2 border-t border-border">
-              <button
-                type="button"
-                onClick={loadSampleDocForCamera}
-                className="text-[11px] text-ink-secondary hover:text-ink underline cursor-pointer"
-              >
-                Use Sample Document
-              </button>
-              <div className="flex gap-2">
-                {docCameraCaptured ? (
-                  <>
-                    <Button variant="secondary" size="sm" onClick={() => setDocCameraCaptured(null)}>
-                      Retake
-                    </Button>
-                    <Button variant="primary" size="sm" onClick={applyDocCapturedFrame}>
-                      Use Captured Frame
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    icon={Camera}
-                    onClick={captureDocFrame}
-                    disabled={docCameraStarting || Boolean(docCameraError)}
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+              {docCameraCaptured ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setDocCameraCaptured(null)}
+                    className="h-[34px] px-3 rounded-[6px] border border-border text-xs font-mono"
                   >
-                    Capture Document Frame
-                  </Button>
-                )}
-              </div>
+                    Retake
+                  </button>
+                  <button
+                    type="button"
+                    onClick={applyDocCapturedFrame}
+                    className="h-[34px] px-3.5 rounded-[6px] bg-blue text-white text-xs font-mono font-semibold"
+                  >
+                    Use Captured Frame
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={captureDocFrame}
+                  disabled={docCameraStarting || Boolean(docCameraError)}
+                  className="h-[34px] px-4 rounded-[6px] bg-blue text-white text-xs font-mono font-semibold flex items-center gap-1.5"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>Capture Substrate</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

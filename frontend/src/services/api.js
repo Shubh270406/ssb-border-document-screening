@@ -1,17 +1,35 @@
 import axios from 'axios';
 
+// Production backend fallback for Android Capacitor APK
+const PROD_BACKEND_ORIGIN = 'https://ssb-border-document-screening.vercel.app';
+
+// Detect if running inside Capacitor Android WebView
+const isCapacitorNative = () => {
+  if (typeof window === 'undefined') return false;
+  return (
+    !!window.Capacitor?.isNativePlatform?.() ||
+    window.location.protocol === 'capacitor:' ||
+    (window.location.protocol === 'http:' && window.location.hostname === 'localhost' && window.location.port === '')
+  );
+};
+
 // Dynamically resolve API URL:
 // 1. Explicit Vite environment variable VITE_API_BASE_URL (if provided)
 // 2. Local Vite standalone dev server (default port 5173 -> backend at :8000)
-// 3. Same-origin relative path /api/v1 (production container on Vercel or unified single port)
+// 3. Android Capacitor native environment -> deployed production API
+// 4. Same-origin relative path /api/v1 (production web app on Vercel/Docker)
 const getApiBaseUrl = () => {
   if (import.meta.env.VITE_API_BASE_URL) {
     const base = import.meta.env.VITE_API_BASE_URL.replace(/\/+$/, '');
     return base.endsWith('/api/v1') ? base : `${base}/api/v1`;
   }
-  // Only connect to localhost:8000 if explicitly running Vite standalone dev server (port 5173)
+  // Standalone dev server
   if (typeof window !== 'undefined' && window.location.port === '5173') {
     return 'http://localhost:8000/api/v1';
+  }
+  // Native Android Capacitor WebView (must not call localhost)
+  if (isCapacitorNative()) {
+    return `${PROD_BACKEND_ORIGIN}/api/v1`;
   }
   return '/api/v1';
 };
@@ -23,9 +41,11 @@ export const getBackendOrigin = () => {
   if (import.meta.env.VITE_API_BASE_URL) {
     return import.meta.env.VITE_API_BASE_URL.replace(/\/api\/v1\/?$/, '').replace(/\/+$/, '');
   }
-  // Only connect to localhost:8000 if explicitly running Vite standalone dev server (port 5173)
   if (typeof window !== 'undefined' && window.location.port === '5173') {
     return 'http://localhost:8000';
+  }
+  if (isCapacitorNative()) {
+    return PROD_BACKEND_ORIGIN;
   }
   return '';
 };

@@ -38,4 +38,6 @@ Thumbs.db
 # Test & QA Artifacts
 desktop_*.png
 mobile_*.png
+edge_*.png
+suite_*.png
 scratch/

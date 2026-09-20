@@ -20,7 +20,7 @@ export default function RiskGauge({
 
   const activeLevelText = level || (isLow ? 'LOW' : isMed ? 'MEDIUM' : 'HIGH');
   const activeColor = isLow ? 'text-success' : isMed ? 'text-warning' : 'text-danger';
-  const activeBg = isLow ? 'bg-success-subtle border-[#BBF7D0]' : isMed ? 'bg-warning-subtle border-[#FDE68A]' : 'bg-danger-subtle border-[#FECACA]';
+  const activeBg = isLow ? 'bg-success-subtle border-success/30 text-success' : isMed ? 'bg-warning-subtle border-warning/30 text-warning' : 'bg-danger-subtle border-danger/30 text-danger';
 
   // Mathematical sub-score attribution breakdown that sums to total
   const valScore = components?.validation?.score != null ? parseFloat(components.validation.score) : +(clampedScore * 0.25).toFixed(1);
@@ -57,7 +57,7 @@ export default function RiskGauge({
   }
 
   return (
-    <div className={`bg-surface border border-border rounded p-4 flex flex-col gap-3.5 ${className}`}>
+    <div className={`bg-surface border border-border rounded-[4px] p-4 flex flex-col gap-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.02)] ${className}`}>
       {/* Header */}
       <div className="flex items-center justify-between pb-2.5 border-b border-border">
         <h3 className="text-xs font-semibold uppercase tracking-[0.04em] text-ink">

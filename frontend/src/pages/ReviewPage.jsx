@@ -10,6 +10,7 @@ import {
   Check,
   Printer,
   FileText,
+  Sliders,
 } from 'lucide-react';
 import { submitDecision, getAuditLogs, getAuditLogById, resolveAssetUrl } from '../services/api';
 import PageHeader from '../components/PageHeader';
@@ -19,6 +20,7 @@ import RiskGauge from '../components/RiskGauge';
 import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
 import StatusBadge from '../components/ui/StatusBadge';
+import StatusRow from '../components/ui/StatusRow';
 import Panel from '../components/ui/Panel';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -166,6 +168,7 @@ export default function ReviewPage({ user }) {
 
   const ocr = screening.extracted_fields || {};
   const hasDoc = Boolean(screening.document_type && screening.document_type !== 'NOT_PROVIDED');
+  const hasLive = Boolean(screening.raw_live_photo_path || screening.live_face_image_path || screening.biometrics?.live_face_image_path);
   const docType = hasDoc ? screening.document_type : 'NOT PROVIDED';
   const extractedName = hasDoc
     ? (ocr.name?.value || ocr.name || `${ocr.surname?.value || ''} ${ocr.given_names?.value || ''}`.trim() || 'TRAVELER')
@@ -175,8 +178,17 @@ export default function ReviewPage({ user }) {
     : 'NOT AVAILABLE';
   const risk = screening.risk_assessment || {};
 
+  const maskDocNumber = (num, type) => {
+    if (!num || num === 'NOT_DETECTED' || num === 'NOT AVAILABLE' || num === '—') return num || '—';
+    const clean = String(num).replace(/\s|-/g, '').toUpperCase();
+    if (type === 'AADHAAR' || clean.length === 12) return `XXXX XXXX ${clean.slice(-4)}`;
+    if (type === 'PASSPORT' || (clean.length === 8 && clean[0].match(/[A-Z]/))) return `${clean[0]}*****${clean.slice(-2)}`;
+    if (clean.startsWith('DL') || clean.length >= 10) return `${clean.slice(0, 4)}****${clean.slice(-4)}`;
+    return clean.length > 4 ? `${clean.slice(0, 2)}****${clean.slice(-2)}` : '****';
+  };
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto min-w-0">
+    <div className="px-4 sm:px-7 py-5 sm:py-6 pb-8 max-w-[1600px] mx-auto min-w-0">
       {/* 1. Header Toolbar */}
       <PageHeader
         title={t('review.adjudication_workstation', 'Adjudication Workstation')}
@@ -213,29 +225,56 @@ export default function ReviewPage({ user }) {
 
       {/* Operational Error Banner */}
       {error && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded-md mb-4 flex items-start gap-2.5 text-danger text-xs">
+        <div className="p-3 bg-danger/10 border border-danger/30 rounded-[4px] mb-4 flex items-start gap-2.5 text-danger text-xs">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <div className="flex-1">
-            <strong>OPERATIONAL ALERT: </strong>
+            <strong className="font-semibold">OPERATIONAL ALERT: </strong>
             <span>{error}</span>
           </div>
         </div>
       )}
 
-      {/* 2. Three-Column Adjudication Grid */}
-      <div className="workstation-3col-grid grid grid-cols-1 lg:grid-cols-12 gap-5 mt-5 items-start">
-        {/* COLUMN 1 (LEFT): PHYSICAL EVIDENCE & HEATMAP VIEWER */}
-        <div className="workstation-evidence-col flex flex-col gap-4 min-w-0">
+      {/* 2. Full-Width Sequential Verification Pipeline */}
+      <div className="cockpit-panel p-3 sm:p-4 flex flex-col gap-2 min-w-0 mt-4">
+        <div className="flex items-center justify-between gap-2 border-b border-border pb-2 text-xs font-semibold uppercase tracking-[0.04em] text-ink">
+          <div className="flex items-center gap-2">
+            <Sliders className="w-3.5 h-3.5 text-accent dark:text-blue-400 shrink-0" />
+            <span>01 Case Verification Pipeline</span>
+          </div>
+          <span className="text-[10px] font-mono text-ink-secondary">
+            CASE RECORD AUDIT
+          </span>
+        </div>
+        <VerificationPipeline
+          screeningData={screening}
+          timings={screening.module_timings}
+        />
+      </div>
+
+      {/* 3. Operational Adjudication 2-Pane Split */}
+      <div className="workstation-split mt-4">
+        {/* PANE 1 (LEFT): PHYSICAL EVIDENCE & FORENSIC SPLICING HEATMAP */}
+        <div className="flex flex-col gap-4 min-w-0">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.04em]">
+            <span>02 Ingested Identity Evidence</span>
+            <span className="font-mono text-[10px] text-ink-tertiary uppercase">{docType}</span>
+          </div>
+
           <Panel
             title={t('review.ingested_artifact', 'Ingested Identity Artifact')}
             badge={<span className="font-mono-code text-[11px] uppercase text-ink-secondary">{docType}</span>}
           >
-            <div className="bg-canvas border border-border rounded-sm p-2 flex items-center justify-center min-h-[260px] overflow-hidden">
+            <div className="bg-canvas border border-border rounded-sm p-3 flex items-center justify-center min-h-[340px] sm:min-h-[420px] overflow-hidden relative">
+              <div className="absolute top-2 left-2 w-3 h-3 border-t-2 border-l-2 border-white/20 pointer-events-none" />
+              <div className="absolute top-2 right-2 w-3 h-3 border-t-2 border-r-2 border-white/20 pointer-events-none" />
+              <div className="absolute bottom-2 left-2 w-3 h-3 border-b-2 border-l-2 border-white/20 pointer-events-none" />
+              <div className="absolute bottom-2 right-2 w-3 h-3 border-b-2 border-r-2 border-white/20 pointer-events-none" />
+
               {hasDoc && screening.raw_document_url ? (
                 <img
                   src={resolveAssetUrl(screening.raw_document_url)}
                   alt="Original Document"
-                  className="max-h-72 max-w-full object-contain rounded-sm"
+                  className="max-h-[400px] max-w-full object-contain rounded-sm shadow-md"
                 />
               ) : (
                 <div className="text-center p-6 text-ink-tertiary">
@@ -251,105 +290,156 @@ export default function ReviewPage({ user }) {
             </div>
           </Panel>
 
-          {/* Forensic Heatmap Panel */}
+          {/* Forensic Heatmap Panel if present */}
           {hasDoc && screening.tampering?.heatmap_url && (
             <Panel
               title={t('review.forensic_heatmap', 'Forensic Splicing Heatmap')}
-              badge={<span className="font-mono-code text-[11px] text-danger font-semibold">ELA / BOUNDARY</span>}
+              badge={<span className="font-mono-code text-[11px] text-danger font-semibold">ELA / BOUNDARY ANOMALY</span>}
             >
-              <div className="bg-canvas border border-border rounded-sm p-2 flex flex-col items-center gap-2">
+              <div className="bg-canvas border border-border rounded-sm p-3 flex flex-col items-center gap-2">
                 <img
                   src={resolveAssetUrl(screening.tampering.heatmap_url)}
                   alt="Tamper Heatmap"
-                  className="max-h-56 max-w-full object-contain rounded-sm"
+                  className="max-h-64 max-w-full object-contain rounded-sm"
                 />
-                <div className="text-[11px] text-ink-tertiary text-center">
-                  Gradient high-energy anomalies highlight spatial manipulation
+                <div className="text-[11px] text-ink-secondary text-center">
+                  High-energy gradient anomalies identify localized spatial manipulation
                 </div>
               </div>
             </Panel>
           )}
+
+          {/* Substrate & Verification Rules Panel */}
+          <div className="cockpit-panel p-3.5 flex flex-col gap-2.5">
+            <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-ink-tertiary pb-1.5 border-b border-border flex items-center justify-between">
+              <span>SUBSTRATE & REGISTRY AUDIT STATUS</span>
+              <span className="text-accent dark:text-blue-400 font-sans font-semibold">RECORD FINDINGS</span>
+            </div>
+            <div className="flex flex-col divide-y divide-border/60 text-xs">
+              <StatusRow
+                label="OCR Extraction"
+                status={hasDoc ? 'PASS' : 'SKIPPED'}
+                secondaryText={hasDoc ? 'Substrate Fields Extracted' : 'Not Run (No Document)'}
+              />
+              <StatusRow
+                label="Format & Checksum Rules"
+                status={hasDoc ? (screening.validation_flags?.length > 0 ? 'REVIEW' : 'PASS') : 'SKIPPED'}
+                secondaryText={hasDoc ? (screening.validation_flags?.length > 0 ? `${screening.validation_flags.length} Warnings Logged` : 'All Mathematical Checksums Valid') : 'Not Run (No Document)'}
+              />
+              <StatusRow
+                label="Watchlist & Registry Check"
+                status={screening.validation_flags?.some((f) => f.code?.includes('BLACKLIST')) ? 'FAIL' : 'PASS'}
+                secondaryText={screening.validation_flags?.some((f) => f.code?.includes('BLACKLIST')) ? 'Active Lookout Alert' : 'No Lookout Matches'}
+              />
+            </div>
+
+            {/* If passport: parsed MRZ */}
+            {hasDoc && docType === 'PASSPORT' && (ocr.mrz_line1?.value || ocr.raw_mrz?.value) && (
+              <div className="mt-1 p-2 bg-canvas border border-border rounded-[3px] font-mono-code text-[10.5px] text-green-400 dark:text-green-300 overflow-x-auto select-all">
+                <div>{ocr.mrz_line1?.value || 'P<INDPASS<<PORT<<<<<<<<<<<<<<<<<<<<<<<<<<<<<'}</div>
+                <div>{ocr.mrz_line2?.value || 'X1234567<1IND9001014M3001017<<<<<<<<<<<<<<<4'}</div>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* COLUMN 2 (CENTER): DECLARED DATA & LIVE BIOMETRIC COMPARISON */}
-        <div className="workstation-identity-col flex flex-col gap-4 min-w-0">
-          {/* Declared Identity Card */}
-          <Panel
-            title={t('review.declared_attributes', 'Declared Identity Attributes')}
-            badge={
-              <span className="font-mono-code text-[11px] text-ink-secondary">
-                {hasDoc ? 'SUBSTRATE EXTRACTION' : 'BIOMETRIC ONLY'}
-              </span>
-            }
-          >
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+        {/* PANE 2 (RIGHT): DECLARED ATTRIBUTES & BIOMETRIC COMPARISON */}
+        <div className="flex flex-col gap-4 min-w-0">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.04em]">
+            <span>03 Declared Identity & Biometrics</span>
+            <span className="font-mono text-[10px] text-ink-tertiary">
+              {hasLive ? 'DUAL-STREAM RECORD' : 'DOCUMENT RECORD'}
+            </span>
+          </div>
+
+          {/* Declared Identity Record */}
+          <div className="cockpit-panel p-4 flex flex-col gap-3">
+            <div className="flex items-baseline justify-between pb-2.5 border-b border-border">
               <div>
-                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-tertiary">
+                  {hasDoc ? 'Declared Identity Bearer' : 'Traveler Identity Status'}
+                </span>
+                <h2 className="text-lg font-bold text-ink tracking-tight mt-0.5">
+                  {extractedName}
+                </h2>
+                <p className="text-[11px] text-ink-secondary">
+                  {hasDoc
+                    ? `${docType} · ${ocr.nationality?.value || ocr.nationality || 'IND'} (Republic of India)`
+                    : 'Document: NOT PROVIDED · Traveler Biometric Screening Only'}
+                </p>
+              </div>
+            </div>
+
+            {/* Key-Value Fields Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5 text-xs">
+              <div>
+                <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
                   {t('screening.doc_number', 'Document Type')}
                 </span>
-                <strong className="text-ink font-semibold">{docType}</strong>
+                <strong className="text-ink font-semibold mt-0.5 block">{docType}</strong>
               </div>
 
               <div>
-                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
                   {t('screening.doc_number', 'Document Number')}
                 </span>
-                <strong className="font-mono text-ink font-semibold">{extractedDocNum}</strong>
-              </div>
-
-              <div>
-                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
-                  {t('screening.holder_name', 'Declared Bearer')}
-                </span>
-                <strong className="text-ink font-semibold truncate block">{extractedName}</strong>
-              </div>
-
-              <div>
-                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
-                  {t('screening.dob', 'Date of Birth')}
-                </span>
-                <strong className="font-mono text-ink">
-                  {hasDoc ? (ocr.date_of_birth?.value || ocr.date_of_birth || ocr.dob?.value || '—') : 'NOT AVAILABLE'}
+                <strong className="font-mono-code text-ink font-semibold mt-0.5 block tabular-nums">
+                  {maskDocNumber(extractedDocNum, docType)}
                 </strong>
               </div>
 
               <div>
-                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
+                  {t('screening.dob', 'Date of Birth')}
+                </span>
+                <strong className="font-mono-code text-ink font-semibold mt-0.5 block tabular-nums">
+                  {hasDoc ? (ocr.date_of_birth?.value || ocr.date_of_birth || ocr.dob?.value || 'NOT DETECTED') : 'NOT AVAILABLE'}
+                </strong>
+              </div>
+
+              <div>
+                <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
                   {t('screening.country', 'Nationality')}
                 </span>
-                <strong className="text-ink">
+                <strong className="text-ink font-semibold mt-0.5 block">
                   {hasDoc ? (ocr.nationality?.value || ocr.nationality || 'IND') : 'NOT AVAILABLE'}
                 </strong>
               </div>
 
               <div>
-                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
                   {t('screening.gender', 'Gender')}
                 </span>
-                <strong className="text-ink">
-                  {hasDoc ? (ocr.gender?.value || ocr.gender || ocr.sex?.value || '—') : 'NOT AVAILABLE'}
+                <strong className="text-ink font-semibold mt-0.5 block">
+                  {hasDoc ? (ocr.gender?.value || ocr.gender || ocr.sex?.value || 'NOT DETECTED') : 'NOT AVAILABLE'}
                 </strong>
               </div>
 
               <div>
-                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
                   {t('screening.expiry_date', 'Expiry Date')}
                 </span>
-                <strong className="font-mono text-ink">
-                  {hasDoc ? (ocr.expiry_date?.value || ocr.expiry_date || '—') : 'NOT AVAILABLE'}
+                <strong className="font-mono-code text-ink font-semibold mt-0.5 block tabular-nums">
+                  {hasDoc ? (ocr.expiry_date?.value || ocr.expiry_date || 'NOT DETECTED') : 'NOT AVAILABLE'}
                 </strong>
               </div>
 
-              <div>
-                <span className="text-ink-tertiary text-[10px] uppercase block font-medium">
+              <div className="col-span-2 sm:col-span-3 pt-1 border-t border-border">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-ink-secondary block">
                   Issuing Authority
                 </span>
-                <strong className="text-ink text-[11px]">
-                  {!hasDoc ? 'NOT APPLICABLE' : (docType === 'AADHAAR' ? 'Govt of India (UIDAI)' : docType === 'DRIVING_LICENCE' ? 'State Transport Authority' : 'Regional Passport Office')}
+                <strong className="text-ink text-[11px] mt-0.5 block truncate">
+                  {!hasDoc
+                    ? 'NOT APPLICABLE'
+                    : docType === 'AADHAAR'
+                    ? 'Govt of India (UIDAI)'
+                    : docType === 'DRIVING_LICENCE'
+                    ? 'State Transport Authority'
+                    : 'Regional Passport Office'}
                 </strong>
               </div>
             </div>
-          </Panel>
+          </div>
 
           {/* Biometric Comparison Workspace */}
           <BiometricComparison
@@ -366,138 +456,131 @@ export default function ReviewPage({ user }) {
             screeningMode={screening.screening_mode || (hasDoc ? 'FULL' : 'BIOMETRIC_ONLY')}
             extractedName={extractedName}
           />
+        </div>
+      </div>
 
-          {/* Verification Pipeline Sequence */}
-          <VerificationPipeline
-            screeningData={screening}
-            timings={screening.module_timings}
+      {/* 4. Full-Width Risk Assessment & Attribution */}
+      <div className="flex flex-col gap-2 min-w-0 mt-4">
+        <div className="flex items-center justify-between text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.04em]">
+          <span>04 Case Risk Assessment & Attribution</span>
+          <span className="font-mono text-[10px] text-ink-tertiary">WEIGHTED SCORE</span>
+        </div>
+        <RiskGauge
+          score={risk.overall_risk_score}
+          level={risk.risk_level}
+          components={risk.components}
+          flags={screening.validation_flags}
+        />
+      </div>
+
+      {/* 5. Full-Width Officer Adjudication Action Station */}
+      <div className="cockpit-panel p-4 sm:p-5 flex flex-col gap-4 min-w-0 mt-4 border-t-2 border-t-accent">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border">
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-[0.04em] text-ink">
+              05 Case Adjudication & Determination Commitment
+            </h3>
+            <div className="text-[10px] font-mono font-bold text-accent dark:text-blue-400 uppercase tracking-wider mt-0.5">
+              DECISION SUPPORT SYSTEM · FINAL ADJUDICATION BY AUTHORIZED OFFICER
+            </div>
+          </div>
+          {decisionSubmitted ? (
+            <StatusBadge
+              status={`COMMITTED: ${decisionSubmitted}`}
+              type={decisionSubmitted === 'APPROVE' ? 'success' : 'danger'}
+              size="compact"
+            />
+          ) : (
+            <div className="text-[11px] text-ink-secondary">
+              Status: <strong className="text-amber-600 dark:text-amber-400">AWAITING ADJUDICATION</strong>
+            </div>
+          )}
+        </div>
+
+        {/* Notes Textarea */}
+        <div>
+          <label className="block text-[11px] font-semibold text-ink-secondary uppercase tracking-[0.03em] mb-1">
+            {t('review.remarks_label', 'Inspection Remarks / Rationale:')}
+          </label>
+          <textarea
+            rows={2}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder={t('review.remarks_placeholder', 'Enter officer notes or justification for hold/escalation…')}
+            disabled={!!decisionSubmitted}
+            className="w-full p-2.5 text-xs bg-surface-alt/40 border border-border rounded-[3px] outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:bg-surface-alt disabled:text-ink-secondary leading-relaxed resize-y font-sans"
           />
         </div>
 
-        {/* COLUMN 3 (RIGHT): DECISION PANEL & RISK GAUGES */}
-        <div className="workstation-decision-col flex flex-col gap-4 min-w-0">
-          {/* Calibrated Risk Gauge */}
-          <RiskGauge
-            score={risk.overall_risk_score}
-            level={risk.risk_level}
-            components={risk.components}
-            flags={screening.validation_flags}
-          />
+        {/* 3 Action Buttons */}
+        {!decisionSubmitted ? (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+            <Button
+              variant="primary"
+              size="large"
+              disabled={submitting}
+              onClick={() => handleActionClick('APPROVE')}
+              icon={CheckCircle2}
+              className="w-full bg-success hover:bg-success/90 text-white rounded-[3px] font-semibold py-3 text-xs tracking-wider justify-center"
+            >
+              {t('review.clear_document', 'CLEAR DOCUMENT')}
+            </Button>
 
-          {/* Officer Action Bar */}
-          <Panel variant="bordered" density="compact" className="bg-surface">
-            <div className="text-xs font-bold text-ink uppercase tracking-wider mb-2.5 flex items-center justify-between">
-              <span>{t('screening.decision_adjudication', 'Officer Determination')}</span>
-              {decisionSubmitted && (
-                <StatusBadge
-                  status={
-                    decisionSubmitted === 'APPROVE' || decisionSubmitted === 'APPROVED'
-                      ? 'verified'
-                      : decisionSubmitted === 'ESCALATE' || decisionSubmitted === 'ESCALATED'
-                      ? 'critical'
-                      : 'warning'
-                  }
-                  label={decisionSubmitted}
-                  size="sm"
-                />
-              )}
+            <Button
+              variant="secondary"
+              size="large"
+              disabled={submitting}
+              onClick={() => handleActionClick('REJECT')}
+              icon={AlertTriangle}
+              className="w-full text-warning border-warning/40 hover:bg-warning-subtle rounded-[3px] font-semibold py-3 text-xs tracking-wider justify-center"
+            >
+              {t('review.hold_for_review', 'HOLD FOR SECONDARY REVIEW')}
+            </Button>
+
+            <Button
+              variant="outline-danger"
+              size="large"
+              disabled={submitting}
+              onClick={() => handleActionClick('ESCALATE')}
+              icon={ShieldAlert}
+              className="w-full text-danger border-danger/40 hover:bg-danger-subtle rounded-[3px] font-semibold py-3 text-xs tracking-wider justify-center"
+            >
+              {t('review.escalate_supervisor', 'ESCALATE TO SUPERVISOR')}
+            </Button>
+          </div>
+        ) : (
+          <div className="p-3 bg-success-subtle border border-success/30 rounded-[3px] text-xs text-success flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <div>
+              <strong>Determination Cryptographically Chained to Immutable Ledger</strong>
+              <span className="block text-[11px] text-ink-secondary mt-0.5">
+                Committed Status: <strong>{decisionSubmitted}</strong>
+              </span>
             </div>
+          </div>
+        )}
 
-            {/* Officer Notes Textarea */}
-            <div className="mb-3">
-              <label className="block text-[11px] font-medium text-ink-tertiary mb-1">
-                {t('review.remarks_label', 'Inspection Remarks / Rationale:')}
-              </label>
-              <textarea
-                rows={3}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder={t('review.remarks_placeholder', 'Enter officer notes or justification for hold/escalation…')}
-                disabled={!!decisionSubmitted}
-                className="w-full p-2 text-xs border border-border rounded outline-none resize-y bg-surface text-ink disabled:bg-surface-alt focus:border-accent"
-              />
-            </div>
+        {/* Cryptographic Hash Lineage */}
+        <div className="pt-2 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <Lock className="w-3.5 h-3.5 text-success shrink-0" />
+            <span className="text-[11px] font-mono font-semibold text-ink-secondary uppercase tracking-[0.03em] shrink-0">
+              SHA-256 RECORD HASH:
+            </span>
+            <span className="font-mono-code text-[10.5px] text-ink bg-surface-alt px-2 py-0.5 rounded-[3px] border border-border truncate select-all">
+              {confirmedHash || screening.record_hash || 'PENDING COMMIT'}
+            </span>
+          </div>
 
-            {/* Action Buttons */}
-            {!decisionSubmitted ? (
-              <div className="flex flex-col gap-2">
-                <Button
-                  variant="success"
-                  size="md"
-                  fullWidth
-                  icon={CheckCircle2}
-                  onClick={() => handleActionClick('APPROVE')}
-                  disabled={submitting}
-                >
-                  {t('review.clear_document', 'CLEAR DOCUMENT')}
-                </Button>
-
-                <Button
-                  variant="warning"
-                  size="md"
-                  fullWidth
-                  icon={AlertTriangle}
-                  onClick={() => handleActionClick('REJECT')}
-                  disabled={submitting}
-                >
-                  {t('review.hold_for_review', 'HOLD FOR REVIEW')}
-                </Button>
-
-                <Button
-                  variant="danger"
-                  size="md"
-                  fullWidth
-                  icon={ShieldAlert}
-                  onClick={() => handleActionClick('ESCALATE')}
-                  disabled={submitting}
-                >
-                  {t('review.escalate_supervisor', 'ESCALATE TO SUPERVISOR')}
-                </Button>
-              </div>
-            ) : (
-              <div className="p-2.5 bg-green-50 border border-green-200 rounded text-xs text-success-dark">
-                <div className="font-bold mb-0.5">
-                  Determination Cryptographically Chained
-                </div>
-                <div>Status: {decisionSubmitted}</div>
-              </div>
-            )}
-
-            {/* Cryptographic SHA-256 Signature Lineage */}
-            <div className="mt-3.5 pt-2.5 border-t border-border text-[11px] text-ink-tertiary">
-              <div className="flex items-center gap-1.5 mb-1.5 font-bold text-ink text-[10px] uppercase tracking-wider">
-                <Lock className="w-3 h-3 text-success" />
-                <span>SHA-256 Ledger Linkage</span>
-              </div>
-
-              <div className="mb-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] uppercase">Record Hash:</span>
-                  {(confirmedHash || screening.record_hash) && (
-                    <button
-                      onClick={() => copyHashToClipboard(confirmedHash || screening.record_hash)}
-                      className="text-[10px] text-accent hover:underline flex items-center gap-1"
-                    >
-                      {copiedHash ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />}
-                      <span>{copiedHash ? t('common.copied', 'Copied') : t('common.copy', 'Copy')}</span>
-                    </button>
-                  )}
-                </div>
-                <div className="font-mono text-[10px] text-ink bg-surface-alt border border-border/70 p-1.5 rounded break-all mt-0.5">
-                  {confirmedHash || screening.record_hash || 'PENDING COMMIT'}
-                </div>
-              </div>
-
-              {screening.prev_log_hash && (
-                <div>
-                  <span className="text-[10px] uppercase">Previous Block:</span>
-                  <div className="font-mono text-[10px] text-ink-tertiary bg-surface-alt border border-border/70 p-1.5 rounded break-all mt-0.5">
-                    {screening.prev_log_hash}
-                  </div>
-                </div>
-              )}
-            </div>
-          </Panel>
+          {(confirmedHash || screening.record_hash) && (
+            <button
+              onClick={() => copyHashToClipboard(confirmedHash || screening.record_hash)}
+              className="text-[11px] text-accent hover:underline flex items-center gap-1 cursor-pointer font-mono shrink-0 self-end sm:self-auto"
+            >
+              {copiedHash ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedHash ? t('common.copied', 'Hash Copied') : t('common.copy', 'Copy Hash')}</span>
+            </button>
+          )}
         </div>
       </div>
 

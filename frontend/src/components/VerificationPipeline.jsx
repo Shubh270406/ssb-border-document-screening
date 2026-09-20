@@ -225,7 +225,7 @@ export default function VerificationPipeline({
   ];
 
   return (
-    <div className={`bg-surface border border-border rounded p-4 flex flex-col gap-3 ${className}`}>
+    <div className={`cockpit-panel p-4 flex flex-col gap-3 ${className}`}>
       {/* Header */}
       <div className="flex items-center justify-between pb-2 border-b border-border">
         <div>

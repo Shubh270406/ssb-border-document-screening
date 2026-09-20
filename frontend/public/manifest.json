@@ -1,0 +1,26 @@
+{
+  "name": "ECLIPSE SSB — Border Document Screening Console",
+  "short_name": "ECLIPSE SSB",
+  "description": "AI-Based Fake Identity & Document Screening System for Sashastra Seema Bal (SIH26188)",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#07182D",
+  "background_color": "#0B111B",
+  "categories": ["security", "government", "utilities"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

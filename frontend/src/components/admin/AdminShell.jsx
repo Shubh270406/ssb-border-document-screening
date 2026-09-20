@@ -15,6 +15,7 @@ import {
   X,
   ExternalLink,
   Shield,
+  Lock,
 } from 'lucide-react';
 import { logoutOfficer } from '../../services/api';
 import { useLanguage } from '../../context/LanguageContext';
@@ -54,119 +55,129 @@ export default function AdminShell({ user, setUser, children }) {
     navigate('/admin/login');
   };
 
-  const navItems = [
-    { to: '/admin', end: true, label: t('nav.dashboard', 'Dashboard'), icon: LayoutDashboard },
-    { to: '/admin/officers', label: t('nav.officers', 'Officers'), icon: Users },
-    { to: '/admin/checkpoints', label: t('nav.checkpoints', 'Checkpoints'), icon: MapPin },
-    { to: '/admin/roles', label: t('nav.roles_permissions', 'Roles & Permissions'), icon: ShieldCheck },
-    { to: '/admin/reference-data', label: t('nav.reference_data', 'Reference Data'), icon: Database },
-    { to: '/admin/watchlists', label: t('nav.watchlists', 'Watchlists'), icon: ShieldAlert },
-    { to: '/admin/configuration', label: t('nav.configuration', 'Screening Configuration'), icon: Sliders },
-    { to: '/admin/audit', label: t('nav.audit_security', 'Audit & Security'), icon: ScrollText },
-    { to: '/admin/system-health', label: t('nav.system_health', 'System Health'), icon: Activity },
+  // Section 39: Exact Navigation Groupings (COMMAND, SECURITY, SYSTEM)
+  const navSections = [
+    {
+      title: 'COMMAND',
+      items: [
+        { to: '/admin', end: true, label: t('nav.dashboard', 'Overview'), icon: LayoutDashboard },
+        { to: '/admin/officers', label: t('nav.officers', 'Personnel'), icon: Users },
+        { to: '/admin/checkpoints', label: t('nav.checkpoints', 'Checkpoints'), icon: MapPin },
+      ],
+    },
+    {
+      title: 'SECURITY',
+      items: [
+        { to: '/admin/watchlists', label: t('nav.watchlists', 'Watchlists'), icon: ShieldAlert },
+        { to: '/admin/audit', label: t('nav.audit_security', 'Security Events'), icon: ScrollText },
+      ],
+    },
+    {
+      title: 'SYSTEM',
+      items: [
+        { to: '/admin/system-health', label: t('nav.system_health', 'Health'), icon: Activity },
+        { to: '/admin/configuration', label: t('nav.configuration', 'Configuration'), icon: Sliders },
+        { to: '/admin/roles', label: t('nav.roles_permissions', 'Roles & RBAC'), icon: ShieldCheck },
+        { to: '/admin/reference-data', label: t('nav.reference_data', 'Reference Data'), icon: Database },
+      ],
+    },
   ];
 
   const adminName = user?.full_name || 'System Administrator';
   const badgeId = user?.badge_id || 'ADMIN';
 
   const sidebarContent = (
-    <div className="flex flex-col h-full justify-between bg-surface border-r border-border text-ink">
-      {/* Top: Header & Control Plane Brand */}
+    <div className="flex flex-col h-full justify-between bg-[#071321] text-slate-200 border-r border-[#1A2942] w-[224px]">
+      {/* Top: Header & Control Plane Brand (56px) */}
       <div>
-        <div className="h-14 px-4 flex items-center justify-between border-b border-border bg-surface-alt">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded bg-accent flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-sm">
-              <Shield className="w-4 h-4" />
+        <div className="h-[56px] px-3.5 flex items-center justify-between border-b border-[#1A2942] bg-[#050A11]">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-[4px] bg-[#A66A16]/20 border border-[#A66A16]/50 flex items-center justify-center text-amber-300 font-bold text-xs shrink-0 font-mono-code">
+              <Shield className="w-3.5 h-3.5 text-amber-400" />
             </div>
             <div className="leading-tight min-w-0">
-              <div className="text-xs font-bold uppercase tracking-wider text-ink truncate">
-                Admin Console
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-100 truncate font-mono-code">
+                CONTROL PLANE
               </div>
-              <div className="text-[10px] font-mono text-ink-tertiary truncate">
-                ECLIPSE Control Plane
+              <div className="text-[10px] font-mono-code text-slate-400 truncate">
+                SSB ADMIN CONSOLE
               </div>
             </div>
           </div>
 
-          {/* Close button on mobile */}
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
-            className="md:hidden p-1 rounded text-ink-secondary hover:text-ink hover:bg-surface-alt"
+            className="md:hidden p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
             aria-label="Close navigation"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Navigation links */}
-        <nav className="p-3 flex flex-col gap-0.5">
-          <div className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-ink-tertiary select-none">
-            Control Modules
-          </div>
+        {/* Navigation links per Section 16 & Section 39 */}
+        <nav className="p-2 space-y-3 font-sans">
+          {navSections.map((section, sIdx) => (
+            <div key={sIdx} className="space-y-0.5">
+              <div className="px-2.5 py-1 text-[10px] uppercase font-bold tracking-[0.10em] text-slate-400 select-none">
+                {section.title}
+              </div>
 
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                onClick={() => setMobileOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-md transition-colors select-none ${
-                    isActive
-                      ? 'bg-accent-subtle text-accent font-semibold border border-accent/20'
-                      : 'text-ink-secondary hover:text-ink hover:bg-surface-alt border border-transparent'
-                  }`
-                }
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
-              </NavLink>
-            );
-          })}
+              {section.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    onClick={() => setMobileOpen(false)}
+                    className={({ isActive }) =>
+                      `flex items-center gap-2.5 h-[38px] px-3 text-[13px] rounded-[5px] transition-colors select-none ${
+                        isActive
+                          ? 'bg-[#172A40] text-amber-300 font-semibold border-l-[3px] border-[#A66A16]'
+                          : 'text-slate-300 hover:text-white hover:bg-[#0E1A30]'
+                      }`
+                    }
+                  >
+                    <Icon className="w-4 h-4 shrink-0 text-slate-400" />
+                    <span className="truncate">{item.label}</span>
+                  </NavLink>
+                );
+              })}
+            </div>
+          ))}
         </nav>
       </div>
 
-      {/* Bottom: Administrator Identity, Environment, Workstation link, Logout */}
-      <div className="p-3 border-t border-border bg-surface-alt flex flex-col gap-2.5">
-        {/* Administrator info */}
-        <div className="px-2 py-1.5 rounded bg-surface border border-border">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-ink truncate">
+      {/* Bottom: Administrator Identity & Quick Exit */}
+      <div className="p-2.5 border-t border-[#1A2942] bg-[#050A11] flex flex-col gap-1.5 font-mono-code">
+        <div className="px-2 py-1.5 rounded-[4px] bg-[#071321] border border-[#1A2942]">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-200 truncate">
             <span className="truncate">{adminName}</span>
-            <span className="font-mono text-[9.5px] px-1.5 py-0.2 rounded bg-accent-subtle text-accent border border-accent/20 shrink-0 ml-1 font-bold">
+            <span className="text-[9px] px-1 py-0.2 rounded bg-[#A66A16]/20 text-amber-300 border border-[#A66A16]/40 shrink-0 ml-1 font-bold">
               ADMIN
             </span>
           </div>
-          <div className="text-[10px] font-mono text-ink-tertiary mt-0.5">
+          <div className="text-[10px] text-slate-400 mt-0.5">
             Badge: {badgeId}
           </div>
         </div>
 
-        {/* Runtime Environment pill */}
-        <div className="px-2 py-1 text-[10px] font-mono flex items-center justify-between text-ink-secondary border border-border rounded bg-surface">
-          <span className="text-ink-tertiary font-semibold">RUNTIME:</span>
-          <span className="text-success font-semibold">ONLINE / AIR-GAP READY</span>
-        </div>
-
-        {/* Link to Operational Console */}
         <Link
           to="/screening"
-          className="flex items-center justify-between px-2.5 py-1.5 rounded text-xs text-ink-secondary hover:text-ink hover:bg-surface transition-colors border border-border"
+          className="flex items-center justify-between px-2 py-1.5 rounded-[4px] text-xs text-slate-300 hover:text-white hover:bg-[#0E1A30] transition-colors border border-[#1A2942]"
         >
-          <span className="text-[11px] font-medium">Checkpoint Console</span>
-          <ExternalLink className="w-3.5 h-3.5 text-ink-tertiary" />
+          <span className="text-[11px]">Workstation Console</span>
+          <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
         </Link>
 
-        {/* Sign Out */}
         <button
           type="button"
           onClick={handleLogout}
-          className="flex items-center justify-center gap-2 w-full px-2.5 py-1.5 text-xs text-danger hover:text-danger hover:bg-danger-subtle rounded border border-danger/20 transition-colors cursor-pointer font-medium"
+          className="flex items-center justify-center gap-1.5 w-full px-2 py-1.5 text-xs text-rose-400 hover:text-rose-300 hover:bg-rose-950/30 rounded-[4px] border border-rose-900/40 transition-colors cursor-pointer font-medium"
         >
           <LogOut className="w-3.5 h-3.5" />
-          <span>Sign Out Administrator</span>
+          <span>Exit Control Plane</span>
         </button>
       </div>
     </div>
@@ -174,23 +185,23 @@ export default function AdminShell({ user, setUser, children }) {
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-bg text-ink font-sans w-full max-w-full overflow-x-hidden">
-      {/* Mobile Top Header */}
-      <header className="md:hidden h-14 bg-surface border-b border-border px-4 flex items-center justify-between sticky top-0 z-30 w-full shrink-0">
+      {/* Mobile Top Header (56px) */}
+      <header className="md:hidden h-[56px] bg-[#071321] text-slate-100 border-b border-[#1A2942] px-4 flex items-center justify-between sticky top-0 z-30 w-full shrink-0">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
-            className="p-1.5 rounded text-ink-secondary hover:text-ink hover:bg-surface-alt border border-border"
+            className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-[#0E1A30] border border-[#1A2942]"
             aria-label="Open navigation menu"
           >
             <Menu className="w-4 h-4" />
           </button>
           <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded bg-accent flex items-center justify-center text-white font-bold text-xs">
-              <Shield className="w-3.5 h-3.5" />
+            <div className="w-6 h-6 rounded bg-[#A66A16]/20 border border-[#A66A16]/40 flex items-center justify-center text-amber-300 font-bold text-xs">
+              <Shield className="w-3.5 h-3.5 text-amber-400" />
             </div>
-            <span className="text-xs font-bold tracking-wider uppercase text-ink">
-              {t('common.admin_control_plane', 'Admin Console')}
+            <span className="text-xs font-bold tracking-wider uppercase text-slate-100 font-mono-code">
+              CONTROL PLANE
             </span>
           </div>
         </div>
@@ -198,57 +209,48 @@ export default function AdminShell({ user, setUser, children }) {
         <div className="flex items-center gap-2">
           <LanguageToggle />
           <ThemeToggle />
-          <div className="text-[10.5px] font-mono px-2 py-0.5 rounded bg-surface-alt text-ink border border-border">
-            {badgeId}
-          </div>
         </div>
       </header>
 
-      {/* Mobile Drawer Overlay */}
+      {/* Desktop Sidebar Rail (Exact 224px width per Section 6) */}
+      <aside className="hidden md:flex flex-col w-[224px] shrink-0 h-screen sticky top-0 z-20">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile Slide-over Drawer */}
       {mobileOpen && (
-        <div
-          className="md:hidden fixed inset-0 bg-black/50 z-40 backdrop-blur-xs animate-in fade-in duration-150"
-          onClick={() => setMobileOpen(false)}
-        />
+        <div className="fixed inset-0 z-40 md:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/60 transition-opacity"
+            onClick={() => setMobileOpen(false)}
+          />
+          <div className="relative flex flex-col w-[224px] max-w-[85vw] h-full z-50 shadow-2xl">
+            {sidebarContent}
+          </div>
+        </div>
       )}
 
-      {/* Mobile Slide-in Drawer */}
-      <aside
-        className={`md:hidden fixed top-0 bottom-0 left-0 w-64 max-w-[80vw] z-50 transform transition-transform duration-200 ease-in-out shadow-lg ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-      >
-        {sidebarContent}
-      </aside>
-
-      {/* Desktop Fixed Sidebar */}
-      <aside className="hidden md:block w-64 shrink-0 h-screen sticky top-0 overflow-y-auto">
-        {sidebarContent}
-      </aside>
-
-      {/* Desktop Main Admin Workspace with Unified Top Utility Header */}
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
-        {/* Desktop Admin Top Navigation Bar */}
-        <header className="hidden md:flex h-14 bg-surface border-b border-border px-6 items-center justify-between shrink-0 select-none">
-          <div className="flex items-center gap-2 text-xs font-mono text-ink-secondary">
-            <span className="font-bold text-ink uppercase tracking-wider">{t('common.admin_control_plane', 'Admin Control Plane')}</span>
-            <span className="text-ink-tertiary">/</span>
-            <span className="text-accent font-semibold">{t('common.command_authority', 'COMMAND AUTHORITY')}</span>
+      {/* Main Admin Workstation Area */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+        {/* Top Control Plane Status Ribbon (Desktop 56px) */}
+        <div className="hidden md:flex h-[56px] bg-[#071321] text-slate-100 border-b border-[#1A2942] px-7 items-center justify-between shrink-0">
+          <div className="flex items-center gap-3 text-xs font-mono-code">
+            <span className="text-amber-400 font-bold flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 text-amber-400" />
+              <span>CENTRAL CONTROL AUTHORITY</span>
+            </span>
+            <span className="text-slate-600">|</span>
+            <span className="text-slate-400">TIER-1 PRIVILEGE LEVEL ENFORCED</span>
           </div>
+
           <div className="flex items-center gap-3">
             <LanguageToggle />
             <ThemeToggle />
-            <div className="text-xs font-mono px-2.5 py-1 rounded bg-surface-alt text-ink border border-border">
-              {badgeId}
-            </div>
           </div>
-        </header>
+        </div>
 
-        {/* Main Admin Content */}
-        <main className="flex-1 min-w-0 bg-bg p-4 sm:p-6 lg:p-8 overflow-y-auto w-full max-w-full">
-          <div className="max-w-[1500px] mx-auto min-w-0">
-            {children}
-          </div>
+        <main className="flex-1 px-4 sm:px-7 py-5 sm:py-6 pb-8 max-w-[1600px] w-full mx-auto min-w-0">
+          {children}
         </main>
       </div>
     </div>

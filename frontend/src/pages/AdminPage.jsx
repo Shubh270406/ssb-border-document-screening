@@ -181,7 +181,7 @@ export default function AdminPage() {
       key: 'network_mode',
       header: 'Network Mode',
       render: () => (
-        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-green-50 text-success border border-green-200">
+        <span className="text-[10px] font-bold px-2 py-0.5 rounded-[3px] bg-success/10 text-success border border-success/30 font-mono-code">
           AIR-GAPPED OFFLINE READY
         </span>
       ),
@@ -446,7 +446,7 @@ export default function AdminPage() {
         }
       >
         {modalError && (
-          <div className="p-2.5 bg-red-50 border border-red-200 rounded text-xs text-danger mb-3">
+          <div className="p-2.5 bg-danger/10 border border-danger/30 rounded-[4px] text-xs text-danger mb-3">
             {modalError}
           </div>
         )}

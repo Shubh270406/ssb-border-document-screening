@@ -26,25 +26,25 @@ export default function StatusBadge({
   const colorStyles = {
     success: {
       bg: 'bg-success-subtle',
-      border: 'border-[#BBF7D0]',
+      border: 'border-success/30',
       text: 'text-success',
       dot: 'bg-success',
     },
     warning: {
       bg: 'bg-warning-subtle',
-      border: 'border-[#FDE68A]',
+      border: 'border-warning/30',
       text: 'text-warning',
       dot: 'bg-warning',
     },
     danger: {
       bg: 'bg-danger-subtle',
-      border: 'border-[#FECACA]',
+      border: 'border-danger/30',
       text: 'text-danger',
       dot: 'bg-danger',
     },
     accent: {
       bg: 'bg-accent-subtle',
-      border: 'border-[#D0D5DD]',
+      border: 'border-accent/30',
       text: 'text-accent',
       dot: 'bg-accent',
     },
